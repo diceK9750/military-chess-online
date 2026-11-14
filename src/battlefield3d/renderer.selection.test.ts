@@ -40,24 +40,61 @@ function host() {
   const element = document.createElement('div'); document.body.append(element);
   Object.defineProperties(element, { clientWidth: { value: 390 }, clientHeight: { value: 430 } }); return element;
 }
+/** Screen point of a cell centre for the current pose (flat cards cover their own cell from above). */
+function screen(canvas: HTMLCanvasElement, site: Site): [number, number] {
+  const pose = canvas.dataset.cameraPose!.split('/').map(Number), camera = new PerspectiveCamera(42, 390 / 430, .1, 200);
+  camera.position.set(pose[0], pose[1], pose[2]); camera.lookAt(pose[3], pose[4], pose[5]); camera.updateMatrixWorld();
+  const p = sitePoint(site), projected = new Vector3(p.x, .25, p.z).project(camera);
+  return [(projected.x + 1) * 195, (1 - projected.y) * 215];
+}
 function draw() {
   const pending = [...frames]; frames.clear(); pending.forEach(([, callback]) => callback(performance.now()));
 }
 
-test.each([false, true])('selection snaps without an animation lock or idle frame loop (reduced motion: %s)', async preference => {
+function pose(canvas: HTMLCanvasElement) {
+  const value = canvas.dataset.cameraPose!.split('/').map(Number);
+  return { value, pitch: Math.atan2(value[1] - value[4], Math.hypot(value[0] - value[3], value[2] - value[5])) };
+}
+
+test.each([1, 2] as const)('the board opens straight from above with the viewer side at the bottom (viewer %s)', async viewer => {
+  const element = host(), onCameraChange = vi.fn();
+  renderer = await createBattlefield(element, { ...view(), viewer }, vi.fn(), { onSiteSelect: vi.fn(), onLaneSelect: vi.fn(), onCameraChange });
+  draw(); const canvas = element.querySelector('canvas')!, { value, pitch } = pose(canvas);
+  expect(canvas.dataset.cameraPreset).toBe('top'); expect(onCameraChange).toHaveBeenLastCalledWith('top');
+  expect(pitch).toBeGreaterThan(Math.PI / 2 - .01);
+  const camera = new PerspectiveCamera(42, 390 / 430, .1, 200); camera.position.set(value[0], value[1], value[2]); camera.lookAt(value[3], value[4], value[5]); camera.updateMatrixWorld();
+  const own = new Vector3(0, 0, viewer === 1 ? 4.5 : -4.5).project(camera), enemy = new Vector3(0, 0, viewer === 1 ? -4.5 : 4.5).project(camera);
+  expect(own.y).toBeLessThan(enemy.y);
+  // The whole board, both HQ rows and both side files, is on screen.
+  for (const x of [-3.65, 3.65]) for (const z of [-4.7, 4.7]) { const corner = new Vector3(x, 0, z).project(camera); expect(Math.abs(corner.x)).toBeLessThanOrEqual(1); expect(Math.abs(corner.y)).toBeLessThanOrEqual(1); }
+  expect(canvas.dataset.spriteLayout).toBe('flat');
+});
+
+test.each([false, true])('selecting, switching, pending and clearing never move the camera (reduced motion: %s)', async preference => {
   reduced = preference;
   const element = host(), fail = vi.fn(), onCameraChange = vi.fn(), onAnimationChange = vi.fn();
   renderer = await createBattlefield(element, view(), fail, { onSiteSelect: vi.fn(), onLaneSelect: vi.fn(), onCameraChange, onAnimationChange });
-  draw(); const canvas = element.querySelector('canvas')!, initial = canvas.dataset.cameraPose;
-  renderer.update(view(true));
-  expect(canvas.dataset.cameraPreset).toBe('selected');
-  expect(canvas.dataset.cameraPose).not.toBe(initial);
-  expect(canvas.dataset.focusSites).toBe('B4/B5/A4/C4');
-  expect(canvas.dataset.selectedPieceScale).toBe('1.24');
-  expect(canvas.dataset.focusMotion).toBe('static');
-  expect(onCameraChange).toHaveBeenLastCalledWith('selected');
+  draw(); const canvas = element.querySelector('canvas')!, initial = canvas.dataset.cameraPose, calls = onCameraChange.mock.calls.length;
+  const selected = view(true), other = { ...view(), interaction: { ...selected.interaction, selectedSite: 'E4' as const, legalTargets: ['E5' as const, 'D4' as const, 'F4' as const] } };
+  for (const next of [selected, { ...selected, interaction: { ...selected.interaction, pendingSite: 'B5' as const } }, other, view(), selected, { ...selected, playerTurn: 2 as const, interaction: { ...selected.interaction, interactionEnabled: false } }]) {
+    renderer.update(next); draw();
+    expect(canvas.dataset.cameraPose).toBe(initial); expect(canvas.dataset.cameraPreset).toBe('top'); expect(canvas.dataset.focusSites).toBeUndefined();
+  }
+  expect(onCameraChange.mock.calls.length).toBe(calls);
+  renderer.update(selected); expect(canvas.dataset.selectedPieceScale).toBe('1.24');
   expect(onAnimationChange).not.toHaveBeenCalledWith(true);
   draw(); expect(frames.size).toBe(0); expect(fail).not.toHaveBeenCalled();
+});
+
+test('a manual preset stays put through selection changes and reset returns to top-down', async () => {
+  const element = host();
+  renderer = await createBattlefield(element, view(), vi.fn(), { onSiteSelect: vi.fn(), onLaneSelect: vi.fn() });
+  const canvas = element.querySelector('canvas')!, top = canvas.dataset.cameraPose;
+  renderer.setCamera('full'); const tilted = canvas.dataset.cameraPose; expect(tilted).not.toBe(top);
+  renderer.update(view(true)); renderer.update(view()); expect(canvas.dataset.cameraPreset).toBe('full'); expect(canvas.dataset.cameraPose).toBe(tilted);
+  renderer.update(view(true)); renderer.setCamera('selected'); const focused = canvas.dataset.cameraPose; expect(canvas.dataset.focusSites).toBe('B4/B5/A4/C4');
+  renderer.update(view()); expect(canvas.dataset.cameraPreset).toBe('selected'); expect(canvas.dataset.cameraPose).toBe(focused);
+  renderer.reset(); expect(canvas.dataset.cameraPreset).toBe('top'); expect(canvas.dataset.cameraPose).toBe(top);
 });
 
 test('unrevealed enemy pieces have identical visible geometry, dimensions, materials, and no shadows', async () => {
@@ -73,38 +110,21 @@ test('unrevealed enemy pieces have identical visible geometry, dimensions, mater
   expect(((sprite('A3').material as unknown as {map:{image?:unknown}}).map as {userData?:unknown})).toBeDefined();
 });
 
-test('manual overview survives pending confirmation and clearing/turn change restores overview', async () => {
-  const element = host();
-  renderer = await createBattlefield(element, view(), vi.fn(), { onSiteSelect: vi.fn(), onLaneSelect: vi.fn() });
-  const canvas = element.querySelector('canvas')!, selected = view(true);
-  renderer.update(selected); expect(canvas.dataset.cameraPreset).toBe('selected');
-  renderer.reset(); const overview = canvas.dataset.cameraPose;
-  renderer.update({ ...selected, interaction: { ...selected.interaction, pendingSite: 'B5' } });
-  expect(canvas.dataset.cameraPreset).toBe('full'); expect(canvas.dataset.cameraPose).toBe(overview);
-  renderer.setCamera('selected'); expect(canvas.dataset.cameraPreset).toBe('selected');
-  renderer.update(view()); expect(canvas.dataset.cameraPreset).toBe('full'); expect(canvas.dataset.cameraPose).toBe(overview);
-  renderer.update(selected); renderer.update({ ...selected, playerTurn: 2, interaction: { ...selected.interaction, interactionEnabled: false } });
-  expect(canvas.dataset.cameraPreset).toBe('full'); expect(canvas.dataset.cameraPose).toBe(overview);
-});
-
-test('touch drag keeps the camera stationary and invalid release safely applies deferred focus', async () => {
+test('touch drag and an invalid release keep the camera stationary', async () => {
   const element = host(), onPieceDrop = vi.fn();
   renderer = await createBattlefield(element, view(), vi.fn(), {
     onSiteSelect: vi.fn(), onLaneSelect: vi.fn(), onPieceDrop,
     onDragStart: () => renderer!.update(view(true)),
   });
   draw(); const canvas = element.querySelector('canvas')!, overview = canvas.dataset.cameraPose!;
-  const pose = overview.split('/').map(Number), camera = new PerspectiveCamera(42, 390 / 430, .1, 200);
-  camera.position.set(pose[0], pose[1], pose[2]); camera.lookAt(pose[3], pose[4], pose[5]); camera.updateMatrixWorld();
-  const p = sitePoint('B4'), projected = new Vector3(p.x, .38, p.z).project(camera);
-  const x = (projected.x + 1) * 195, y = (1 - projected.y) * 215;
+  const [x, y] = screen(canvas, 'B4');
   const pointer = (type: string, clientX: number, clientY: number) => canvas.dispatchEvent(Object.assign(new MouseEvent(type, { button: 0, clientX, clientY, bubbles: true }), { pointerId: 1, pointerType: 'touch' }));
   pointer('pointerdown', x, y); pointer('pointermove', x + 12, y + 12);
   expect(canvas.dataset.dragging).toBe('B4'); expect(canvas.dataset.selectedSite).toBe('B4');
-  expect(canvas.dataset.cameraPose).toBe(overview); expect(canvas.dataset.cameraPreset).toBe('full');
-  pointer('pointerup', -50, -50);
+  expect(canvas.dataset.cameraPose).toBe(overview); expect(canvas.dataset.cameraPreset).toBe('top');
+  pointer('pointerup', -50, -50); draw();
   expect(canvas.dataset.dragging).toBeUndefined(); expect(onPieceDrop).not.toHaveBeenCalled();
-  expect(canvas.dataset.cameraPreset).toBe('selected'); expect(canvas.dataset.cameraPose).not.toBe(overview);
+  expect(canvas.dataset.cameraPreset).toBe('top'); expect(canvas.dataset.cameraPose).toBe(overview);
 });
 
 test('pointercancel clears the captured drag and cannot commit on a later pointerup', async () => {
@@ -113,10 +133,9 @@ test('pointercancel clears the captured drag and cannot commit on a later pointe
     onSiteSelect, onLaneSelect: vi.fn(), onPieceDrop,
     onDragStart: () => renderer!.update(view(true)),
   });
-  draw(); const canvas = element.querySelector('canvas')!, pose = canvas.dataset.cameraPose!.split('/').map(Number);
+  draw(); const canvas = element.querySelector('canvas')!;
   canvas.releasePointerCapture = vi.fn();
-  const camera = new PerspectiveCamera(42, 390 / 430, .1, 200); camera.position.set(pose[0], pose[1], pose[2]); camera.lookAt(pose[3], pose[4], pose[5]); camera.updateMatrixWorld();
-  const point = sitePoint('B4'), projected = new Vector3(point.x, .38, point.z).project(camera), x = (projected.x + 1) * 195, y = (1 - projected.y) * 215;
+  const [x, y] = screen(canvas, 'B4');
   const pointer = (type: string, clientX: number, clientY: number) => canvas.dispatchEvent(Object.assign(new MouseEvent(type, { button: 0, clientX, clientY, bubbles: true }), { pointerId: 7, pointerType: 'touch' }));
   pointer('pointerdown', x, y); pointer('pointermove', x + 12, y + 12);
   expect(canvas.dataset.dragging).toBe('B4');
@@ -146,16 +165,8 @@ test('legal destination and its confirmation retap keep identical framing and si
     for (const type of ['pointerdown', 'pointerup']) canvas.dispatchEvent(Object.assign(new MouseEvent(type, { button: 0, clientX: (projected.x + 1) * 195, clientY: (1 - projected.y) * 215, bubbles: true }), { pointerId: 1, pointerType: 'touch' }));
     draw();
   }
-  tap('B4'); const selectedPose = canvas.dataset.cameraPose;
-  expect(canvas.dataset.cameraPreset).toBe('selected');
-  tap('B5'); expect(canvas.dataset.pendingSite).toBe('B5'); expect(canvas.dataset.cameraPose).toBe(selectedPose);
-  tap('B5'); expect(chosen).toEqual(['B4', 'B5', 'B5']); expect(canvas.dataset.cameraPreset).toBe('full');
-});
-
-
-
-
-
-test('enabling automatic fit with an already selected piece restores its legal region',async()=>{
- const host=document.createElement('div');Object.defineProperties(host,{clientWidth:{value:390},clientHeight:{value:430}});document.body.append(host);const selected={...view(true),autoSelectionZoom:false};renderer=await createBattlefield(host,selected,vi.fn(),{onSiteSelect:vi.fn(),onLaneSelect:vi.fn()});for(const f of [...frames.values()])f(performance.now());frames.clear();const canvas=host.querySelector('canvas')!;expect(canvas.dataset.cameraPreset).toBe('full');renderer.update({...selected,autoSelectionZoom:true});for(const f of [...frames.values()])f(performance.now());frames.clear();expect(canvas.dataset.cameraPreset).toBe('selection-fit');expect(canvas.dataset.focusSites).toContain('B5');
+  const overview = canvas.dataset.cameraPose;
+  tap('B4'); expect(canvas.dataset.selectedSite).toBe('B4'); expect(canvas.dataset.cameraPose).toBe(overview);
+  tap('B5'); expect(canvas.dataset.pendingSite).toBe('B5'); expect(canvas.dataset.cameraPose).toBe(overview);
+  tap('B5'); expect(chosen).toEqual(['B4', 'B5', 'B5']); expect(canvas.dataset.cameraPreset).toBe('top'); expect(canvas.dataset.cameraPose).toBe(overview);
 });

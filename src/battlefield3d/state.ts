@@ -11,7 +11,6 @@ export interface BattlefieldViewState {
   readonly phase?: 'setup' | 'replay';
   readonly quality?: Quality;
   readonly overlay?: boolean;
-  readonly autoSelectionZoom?: boolean;
   readonly freshVictory?: boolean;
   readonly cinematic?: { readonly shot: 'opening'|'march'|'battle'|'breach'|'pressure'|'decisive'|'summary'; readonly speed: number; readonly playing: boolean; readonly title: string; readonly ending: boolean; readonly chapter?:string; readonly subtitle?:string; readonly summary?:string; /** Narration dwell after the move settles (ms); enables the documentary drift. */ readonly dwell?:number; /** Title card on air: enables the opening crane. */ readonly intro?:boolean };
   readonly viewer: Player;
@@ -42,7 +41,7 @@ export interface BattlefieldHandlers {
   onReplayComplete?(moveCount:number):void;
   onCameraChange?(preset: CameraPreset): void;
 }
-export type CameraPreset = 'full' | 'top' | 'front' | 'enemy' | 'selected' | 'selection-fit' | 'last';
+export type CameraPreset = 'full' | 'top' | 'front' | 'enemy' | 'selected' | 'last';
 const idle: BattlefieldInteraction = { selectedSite: null, legalTargets: [], pendingSite: null, laneCandidates: [], selectedLane: undefined, interactionEnabled: false };
 
 /** Setup has no CPU placement or GameState. Copy only human pieces and public interaction. */

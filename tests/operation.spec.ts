@@ -49,11 +49,16 @@ test('fixed presets, selection focus and cancellation never alter the setup',asy
     const button=page.getByRole('button',{name,exact:true});await button.click();
     await expect(button).toHaveAttribute('aria-pressed','true');await expect(canvas(page)).toHaveAttribute('data-camera-preset',preset);
   }
-  await tap(page,'B1',!!isMobile);await page.getByRole('button',{name:'選択中の駒',exact:true}).click();
-  await expect(canvas(page)).toHaveAttribute('data-camera-preset',await page.locator('.mobile-battlefield').count()?'selection-fit':'selected');
+  const tilted=await canvas(page).getAttribute('data-camera-pose');
+  await tap(page,'B1',!!isMobile);await expect(canvas(page)).toHaveAttribute('data-camera-pose',tilted!);
+  await page.getByRole('button',{name:'選択中の駒',exact:true}).click();
+  await expect(canvas(page)).toHaveAttribute('data-camera-preset','selected');const focused=await canvas(page).getAttribute('data-camera-pose');
+  // Clearing the selection does not switch the camera; only the player's own button press does.
   await page.getByRole('button',{name:'選択を解除',exact:true}).click();
-  await expect(canvas(page)).toHaveAttribute('data-camera-preset','full');
-  await expect(page.getByRole('button',{name:'全景',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(canvas(page)).toHaveAttribute('data-camera-preset','selected');await expect(canvas(page)).toHaveAttribute('data-camera-pose',focused!);
+  await page.getByRole('button',{name:'真上',exact:true}).click();
+  await expect(canvas(page)).toHaveAttribute('data-camera-preset','top');
+  await expect(page.getByRole('button',{name:'真上',exact:true})).toHaveAttribute('aria-pressed','true');
   expect(await page.evaluate(()=>localStorage.getItem('military-chess:cpu-setup:v1'))).toBe(before);
 });
 test('blank touch drag preserves the one-screen viewport, camera and setup',async({page})=>{

@@ -370,8 +370,8 @@
  .mobile-battlefield .battlefield-cameras button {min-height:44px;padding:2px;font-size:12px;white-space:nowrap;min-width:0}
  .mobile-battlefield>.battlefield-next,.mobile-battlefield>.battlefield-guide,.mobile-battlefield>.battlefield-selection {display:none}
  .mobile-primary {order:4;flex:0 0 auto;padding:3px 5px;background:#122a30}
- .mobile-primary-row,.mobile-lanes {display:flex;gap:4px}.mobile-primary-row>button,.mobile-lanes>button {flex:1;min-width:0;min-height:44px;font-size:14px;padding:4px}.mobile-primary-row .primary {background:#f2d17a;color:#1b3030}
- .mobile-lanes {margin-bottom:4px}.mobile-operation {display:block;padding:2px 4px;font-size:12px;line-height:1.4;min-height:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .mobile-primary-row,.mobile-lanes {display:flex;gap:4px}.mobile-primary-row>button,.mobile-lanes>button {flex:1;min-width:0;min-height:44px;font-size:14px;padding:4px;line-height:1.15}.mobile-primary-row .primary {background:#f2d17a;color:#1b3030}
+ .mobile-lanes {margin-bottom:4px}.mobile-operation {display:block;padding:2px 4px;font-size:12px;line-height:1.4;min-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .mobile-details {position:absolute;z-index:8;left:5px;right:5px;bottom:calc(var(--battle-safe-bottom) + 78px);max-height:75%;overflow:auto;overscroll-behavior:contain;background:#183239;border:2px solid #b69b5b;border-radius:12px;padding:8px;box-shadow:0 0 0 100vmax #0003}
  .mobile-sheet-header {display:flex;justify-content:space-between;align-items:center;gap:8px;position:sticky;top:-8px;background:#183239;z-index:2;padding:4px}.mobile-sheet-header button {min-height:44px}
  .mobile-details .desktop-confirm,.mobile-details .selection-panel>button,.mobile-details .confirm,.mobile-details .move-prompt,.mobile-details .first-guide {display:none}
@@ -492,7 +492,7 @@
  .mobile-battlefield .mobile-primary-row>button{font-size:12px;padding:3px}
  .mobile-battlefield .mobile-primary.has-overview{padding-right:3px;min-height:0}
  .mobile-battlefield .mobile-primary>.battlefield-overview{display:none}
- .mobile-battlefield .mobile-operation{white-space:normal;font-size:12px}
+ .mobile-battlefield .mobile-operation{white-space:nowrap;font-size:12px}
  .mobile-battlefield .mobile-details{inset:5px;max-height:none}
  .mobile-battlefield .battlefield-hq{top:3px}.mobile-battlefield .battlefield-hq strong{font-size:10px}.mobile-battlefield .battlefield-hq small{font-size:8px}
  .mobile-battlefield .battlefield-last{top:36px;font-size:11px}.mobile-battlefield .battlefield-last small{display:none}

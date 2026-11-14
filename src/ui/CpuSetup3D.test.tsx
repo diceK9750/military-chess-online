@@ -78,7 +78,7 @@ test('persisted edited placement is rendered directly on remount', async () => {
 });
 test('six camera buttons retain every preset without saving',async()=>{
  const saved=store();render(<CpuSetup difficulty="easy" seed={2} store={saved} onStart={vi.fn()}/>);await ready();const toolbar=within(document.querySelector('.battlefield-cameras') as HTMLElement);
- expect(toolbar.getAllByRole('button').map(b=>b.textContent)).toEqual(['全景','自軍正面','敵軍正面','真上','選択中の駒','直前の手を追う']);expect(toolbar.getByRole('button',{name:'選択中の駒'})).toBeDisabled();expect(toolbar.getByRole('button',{name:'直前の手を追う'})).toBeDisabled();
+ expect(toolbar.getAllByRole('button').map(b=>b.textContent)).toEqual(['真上','全景','自軍正面','敵軍正面','選択中の駒','直前の手を追う']);expect(toolbar.getByRole('button',{name:'真上'})).toHaveAttribute('aria-pressed','true');expect(toolbar.getByRole('button',{name:'選択中の駒'})).toBeDisabled();expect(toolbar.getByRole('button',{name:'直前の手を追う'})).toBeDisabled();
  for(const [preset,name] of [['full','全景'],['top','真上'],['front','自軍正面'],['enemy','敵軍正面']]){fireEvent.click(toolbar.getByRole('button',{name}));expect(mock.camera).toHaveBeenLastCalledWith(preset);}
  act(()=>input().onSiteSelect('B1'));fireEvent.click(toolbar.getByRole('button',{name:'選択中の駒'}));expect(mock.camera).toHaveBeenLastCalledWith('selected');fireEvent.click(screen.getByRole('button',{name:'視点を戻す'}));expect(mock.reset).toHaveBeenCalledOnce();expect(saved.save).not.toHaveBeenCalled();
 });
@@ -94,8 +94,11 @@ test('renderer selection focus shows an orientation overview and clears without 
   const primary = within(document.querySelector('.battlefield-viewport .battlefield-primary') as HTMLElement);
   expect(primary.getByRole('button', { name: 'この配置で確定' })).toBeEnabled();
   fireEvent.click(primary.getByRole('button', { name: '選択を解除' }));
-  expect(screen.queryByRole('complementary', { name: '全体位置図・自軍が下' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '全景' })).toHaveAttribute('aria-pressed', 'true');
+  // The orientation map follows the zoomed camera, which clearing the selection leaves in place.
+  expect(screen.getByRole('complementary', { name: '全体位置図・自軍が下' })).toBeInTheDocument();
+  // Clearing the selection does not switch the camera; the manual preset stays until the player picks another.
+  expect(screen.getByRole('button', { name: '選択中の駒' })).toHaveAttribute('aria-pressed', 'true');
+  expect(mock.camera).not.toHaveBeenCalled();
   expect(latest().pieces).toEqual(before); expect(saved.save).not.toHaveBeenCalled();
 });
 test('WebGL failure and context loss enable fallback, which can swap and start', async () => {

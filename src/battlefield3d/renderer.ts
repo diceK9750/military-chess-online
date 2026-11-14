@@ -9,7 +9,7 @@ import { TapGesture } from './gesture';
 import { createBackend } from './backend';
 import { identity } from './identity';
 import { allowBattleCamera, motionProfile } from './presentation';
-import { fullCameraDistance, selectionCameraFrame, selectionCameraUpdate } from './camera';
+import { DEFAULT_PLAY_CAMERA, fullCameraDistance, isTopDownPitch, selectionCameraFrame, topDownFrame } from './camera';
 import { qualityProfile } from './settings';
 import { approachingEnemies, snapTarget } from './assistance';
 import { addOfficerRegalia, officerLook } from './regalia';
@@ -81,13 +81,17 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   let resizeFrame = 0;
   let lastSize = '';
   let observer: ResizeObserver | undefined;
-  let cameraPreset: CameraPreset = 'full';
+  // Top-down is the default and the reset target. Selecting pieces never moves the camera.
+  let cameraPreset: CameraPreset = DEFAULT_PLAY_CAMERA;
   let cameraRevision = 0;
+  let lastFocus: { site: Site; targets: readonly Site[]; pending: Site | null } | null = null;
   let hasUpdated = false;
-  let focusAfterDrag = false;
   // Character sprites: one atlas per public type plus one shared neutral sheet for unrevealed enemies.
   const SPRITE_SIZE = 1.08, SPRITE_BASE = .2, SPRITE_LABEL_SCALE = .8;
-  type Actor = { mesh: THREE.Mesh; sheet: SpriteSheetKey; phase: number; index: number; plaque?: THREE.Object3D };
+  // Seen from straight above, upright cards would collapse into slivers: lay them flat, centred in the cell, with the name tag at the feet.
+  // FLAT_Y clears the wooden badge (top ≈ .24) and the side ring so the figure is never buried.
+  const FLAT_SCALE = .8, FLAT_LIFT = .05, FLAT_Y = .29, FLAT_PLAQUE_DROP = .35, FLAT_LABEL_SCALE = .74;
+  type Actor = { mesh: THREE.Mesh; sheet: SpriteSheetKey; phase: number; index: number; home: THREE.Vector3; plaque?: THREE.Object3D };
   const actors: Actor[] = [];
   const sheetMaterials = new Map<SpriteSheetKey, THREE.MeshBasicMaterial>();
   const loadedSheets = new Set<SpriteSheetKey>();
@@ -161,14 +165,23 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     if (!actors.length) return;
     viewOffset.copy(camera.position).sub(controls.target);
     const yaw = Math.atan2(viewOffset.x, viewOffset.z), pitch = Math.atan2(viewOffset.y, Math.hypot(viewOffset.x, viewOffset.z));
+    const flat = isTopDownPitch(pitch);
+    canvas.dataset.spriteLayout = flat ? 'flat' : 'standing';
     // Lean the card back part of the way toward the camera: readable from above, still standing on its cell.
-    const tilt = -Math.max(0, pitch) * .55;
+    const tilt = flat ? -Math.PI / 2 : -Math.max(0, pitch) * .55;
     for (const actor of actors) {
       actorEuler.set(tilt, yaw, actor.mesh.userData.lean ?? 0); actor.mesh.quaternion.setFromEuler(actorEuler);
+      const squash = actor.mesh.userData.squash ?? 0, size = flat ? FLAT_SCALE : 1;
+      actor.mesh.scale.set(size * (1 + squash * .6), size * (1 - squash), size);
+      const height = SPRITE_SIZE * (SPRITE_SHEETS[actor.sheet].foot - SPRITE_SHEETS[actor.sheet].top) * size;
+      actorUp.set(0, 1, 0).applyQuaternion(actor.mesh.quaternion);
+      actor.mesh.position.copy(actor.home);
+      // Flat: the figure's middle sits just above the cell centre, so it never spills onto the cell behind.
+      if (flat) actor.mesh.position.addScaledVector(actorUp, FLAT_LIFT - height / 2).setY(FLAT_Y);
       if (actor.plaque) {
-        const top = SPRITE_SIZE * (SPRITE_SHEETS[actor.sheet].foot - SPRITE_SHEETS[actor.sheet].top);
-        actorUp.set(0, 1, 0).applyQuaternion(actor.mesh.quaternion).multiplyScalar(top + .1);
-        actor.plaque.position.copy(actor.mesh.position).add(actorUp);
+        actor.plaque.userData.labelScale = flat ? FLAT_LABEL_SCALE : SPRITE_LABEL_SCALE;
+        if (flat) actor.plaque.position.copy(actor.home).addScaledVector(actorUp, -FLAT_PLAQUE_DROP).setY(FLAT_Y + .05);
+        else actor.plaque.position.copy(actor.mesh.position).addScaledVector(actorUp, height + .1);
       }
     }
   }
@@ -196,7 +209,6 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   }
   function setCamera(preset: CameraPreset, manual=false) {
     if(manual)lastManual=performance.now();
-    if(manual)focusAfterDrag=false;
     // Stop an older battle director from restoring a stale camera after a new selection/reset.
     restoreFocus?.();
     cameraRevision++;
@@ -204,10 +216,12 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     const distance = fullCameraDistance(camera.aspect);
     const side = state.viewer === 1 ? 1 : -1;
     if (preset === 'top') {
-      controls.target.set(0, .25, 0);
-      camera.position.set(0, fullCameraDistance(camera.aspect, true), side * .001);
-    } else if ((preset === 'selected'||preset==='selection-fit') && state.interaction.selectedSite) {
-      const focus = selectionCameraFrame(camera.aspect, state.viewer, state.interaction.selectedSite, state.interaction.legalTargets, state.interaction.pendingSite);
+      const frame = topDownFrame(camera.aspect, state.viewer, overlayInset());
+      controls.target.set(...frame.target); camera.position.set(...frame.position);
+    } else if (preset === 'selected' && (state.interaction.selectedSite || lastFocus)) {
+      // The button frames the current selection; once cleared, a resize re-frames the same spot instead of jumping away.
+      if (state.interaction.selectedSite) lastFocus = { site: state.interaction.selectedSite, targets: state.interaction.legalTargets, pending: state.interaction.pendingSite };
+      const focus = selectionCameraFrame(camera.aspect, state.viewer, lastFocus!.site, lastFocus!.targets, lastFocus!.pending);
       controls.target.set(...focus.target); camera.position.set(...focus.position);
       canvas.dataset.focusSites=focus.sites.join('/');
     } else if (preset === 'front' || preset === 'enemy') {
@@ -222,7 +236,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
       controls.target.set(x, .25, z);
       camera.position.set(x, distance * .86, z + side * distance * .6);
     }
-    if(preset!=='selected'&&preset!=='selection-fit')delete canvas.dataset.focusSites;
+    if(preset!=='selected')delete canvas.dataset.focusSites;
     // Reframing is deliberately immediate: the next tap has a stable target, also with reduced motion.
     canvas.dataset.focusMotion='static';
     controls.update(); canvas.dataset.cameraPreset = preset;
@@ -230,7 +244,16 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     handlers.onCameraChange?.(preset);
     requestDraw();
   }
-  function reset() { setCamera('full',true); }
+  function reset() { setCamera(DEFAULT_PLAY_CAMERA,true); }
+  /** Share of the canvas height hidden under the stage's top overlays (HQ chips, last-move bar). Not selection-dependent. */
+  function overlayInset() {
+    const height = host.clientHeight; if (!height) return 0;
+    const top = host.getBoundingClientRect().top;
+    let bottom = 0;
+    host.querySelectorAll<HTMLElement>('.battlefield-hq, .battlefield-last').forEach(element => { const box = element.getBoundingClientRect(); if (box.height) bottom = Math.max(bottom, box.bottom - top); });
+    // Rounded so a one-line text change cannot nudge the camera.
+    return Math.round(bottom / 8) * 8 / height;
+  }
   function resize() {
     if (disposed) return;
     const width = Math.max(1, host.clientWidth), height = Math.max(1, host.clientHeight);
@@ -265,7 +288,6 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     pieceDrag = null; dragGhost.clear(); dragLabel.clear();
     canvas.style.cursor='default';
     delete canvas.dataset.dragging; delete canvas.dataset.dragTarget;
-    if(focusAfterDrag){focusAfterDrag=false;const preset=selectionCameraUpdate(null,state,cameraPreset);if(preset)setCamera(preset);}
     requestDraw();
   }
   function dropTarget(event:PointerEvent) {
@@ -422,7 +444,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
       const index = !reducedMotion.matches && loadedSheets.has(sheet) ? spriteFrame(sheet, performance.now() - idleStart + phase) : 0;
       const sprite = mesh(frameGeometry(sheet, index), sheetMaterial(sheet), x, SPRITE_BASE, z, group);
       sprite.userData = { site: piece.position, actorSheet: sheet }; sprite.renderOrder = 2;
-      const actor: Actor = { mesh: sprite, sheet, phase, index }; actors.push(actor); return actor;
+      const actor: Actor = { mesh: sprite, sheet, phase, index, home: new THREE.Vector3(x, SPRITE_BASE, z) }; actors.push(actor); return actor;
     }
     for (const owner of [1, 2] as const) {
       const z = owner === 1 ? 4.1 : -4.1, surface = owner === state.viewer ? blue : red;
@@ -479,14 +501,9 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
       canvas.dataset.overlay=String(!!state.overlay);
       if(previous.quality!==next.quality){lastSize='';resize();}
       if (pieceDrag && (next.moveCount !== pieceDrag.moveCount || !next.interaction.interactionEnabled)) cancelDrag();
-      let selectionPreset=selectionCameraUpdate(previousCameraState,next,cameraPreset==='selection-fit'?'selected':cameraPreset);
-      if(next.autoSelectionZoom===false&&selectionPreset==='selected')selectionPreset=null;
-      if(next.autoSelectionZoom&&!previousCameraState?.autoSelectionZoom&&next.interaction.selectedSite)selectionPreset='selection-fit';
-      if(selectionPreset==='selected'&&next.autoSelectionZoom)selectionPreset='selection-fit';
-      if(next.autoSelectionZoom===false&&cameraPreset==='selection-fit')selectionPreset='full';
-      if(pieceDrag?.active){if(selectionPreset)focusAfterDrag=true;}
-      else if(selectionPreset)setCamera(selectionPreset);
-      else if(cameraPreset==='last')setCamera('last');
+      // Selection, hover, pending confirmation and drags never move the camera. Only "follow the last move" tracks new moves.
+      if(cameraPreset==='last'&&previousCameraState&&(next.moveCount!==previous.moveCount||next.lastMove?.to!==previous.lastMove?.to))setCamera('last');
+      else if(previousCameraState&&previous.viewer!==next.viewer)setCamera(cameraPreset);
       for (const hq of hqSigns) {
         const own = hq.owner === state.viewer;
         hq.curtain.material = own ? blue : red;
@@ -595,7 +612,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
           const progress = Math.min(1, (now - start) / (next.freshVictory ? 1200 : profile.duration * (next.phase === 'replay' ? 1.5 : 1)));
           const pose = travelPose(profile, progress);
           moving.position.set((from.x - to.x) * (1 - pose.travel), pose.hop, (from.z - to.z) * (1 - pose.travel));
-          for (const actor of travellers) { actor.mesh.userData.lean = -side * pose.lean; actor.mesh.scale.set(1 + pose.squash * .6, 1 - pose.squash, 1); }
+          for (const actor of travellers) { actor.mesh.userData.lean = -side * pose.lean; actor.mesh.userData.squash = pose.squash; }
           if (progress === 1 && ghost) { moving.clear(); for (const actor of travellers) actors.splice(actors.indexOf(actor), 1); }
           canvas.dataset.moveProgress = progress.toFixed(2);
           if (progress === 1) delete canvas.dataset.moveProgress;
@@ -631,7 +648,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
           slashes.forEach(slash => { slash.scale.set(4 * (1 - t), 1, 1); slash.position.y = 1.1 + Math.sin(t * Math.PI) * .2; });
           flash.scale.setScalar(.8+t*.9);lightFx.opacity=(1-t)*.8;inkFx.opacity=(1-t)*.8;
           if(outcome==='MUTUAL'){flash.scale.x*=1.4;flash.rotation.z=t*Math.PI;}
-          if(focus&&lastManual<=started&&focusRevision===cameraRevision){const zoom=Math.sin(t*Math.PI)*.45;camera.position.copy(cameraPosition).lerp(new THREE.Vector3(at.x,5,at.z+(state.viewer===1?4:-4)),zoom);controls.target.copy(cameraTarget).lerp(new THREE.Vector3(at.x,.3,at.z),zoom);controls.update();}
+          if(focus&&lastManual<=started&&focusRevision===cameraRevision){const zoom=Math.sin(t*Math.PI)*.45,side=state.viewer===1?1:-1,vertical=cameraPreset==='top';camera.position.copy(cameraPosition).lerp(new THREE.Vector3(at.x,vertical?6:5,at.z+side*(vertical?.001:4)),zoom);controls.target.copy(cameraTarget).lerp(new THREE.Vector3(at.x,.3,at.z),zoom);controls.update();}
           if(t===1){restoreFocus?.();fxGroup.clear();delete canvas.dataset.battleEffect;return false;}return true;
         };
       } else if(next.moveCount!==previous.moveCount&&!transition){restoreFocus?.();fxGroup.clear();effectsFrame=undefined;delete canvas.dataset.battleEffect;}

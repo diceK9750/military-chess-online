@@ -222,7 +222,7 @@ test('camera drag cannot select or commit; reset and repeated mounts release Web
   const position = { x: area.x + 15, y: area.y + area.height * .6 };
   await page.mouse.move(position.x, position.y); await page.mouse.down();
   await page.mouse.move(position.x + 80, position.y + 30, { steps: 8 }); await page.mouse.up();
-  await expect(canvas).toHaveAttribute('data-camera-preset','full');
+  await expect(canvas).toHaveAttribute('data-camera-preset','top');
   await expect(page.locator('.battlefield-selection')).toContainText('青＝自軍 / 赤＝敵軍');
   expect(await page.locator('.badge').first().textContent()).toBe(count);
   await page.getByRole('button', { name: '全景',exact:true }).click();
@@ -505,21 +505,21 @@ test('portrait canvas and essential setup/move controls fit after viewport heigh
   await expect(canvas).toBeVisible();
   await portraitEssentials(page, ['全景', '選択中の駒', 'この配置で確定']);
   const original = await setupSaved(page);
+  const pose = await canvas.getAttribute('data-camera-pose');
   await tap(page, 'B1', !!isMobile);
-  await expect(canvas).toHaveAttribute('data-camera-preset', 'selection-fit');
-  await expect(canvas).toHaveAttribute('data-focus-motion', 'static');
-  await expect(page.getByRole('complementary', { name: '全体位置図・自軍が下' })).toBeVisible();
+  await expect(canvas).toHaveAttribute('data-selected-site', 'B1');
+  await expect(canvas).toHaveAttribute('data-camera-preset', 'top');
+  await expect(canvas).toHaveAttribute('data-camera-pose', pose!);
   for (const [width, height] of [[390,664], [320,568], [360,640], [430,932], [390,844]]) {
     await page.setViewportSize({ width, height });
     await portraitEssentials(page, ['この配置で確定', '選択を解除']);
-    await expect(canvas).toHaveAttribute('data-camera-preset', 'selection-fit');
-    const sites = (await canvas.getAttribute('data-focus-sites'))!.split('/') as Site[];
-    expect(sites).toContain('B1');
-    for (const site of sites) {
+    await expect(canvas).toHaveAttribute('data-camera-preset', 'top');
+    // Straight from above, every corner cell of the board stays on screen.
+    for (const site of ['A1', 'F1', 'A8', 'F8', 'B1'] as Site[]) {
       const location = await point(page, site, .075), area = (await canvas.boundingBox())!;
-      expect(location.x, `${site} within focused width`).toBeGreaterThan(area.x);
+      expect(location.x, `${site} within view width`).toBeGreaterThan(area.x);
       expect(location.x).toBeLessThan(area.x + area.width);
-      expect(location.y, `${site} within focused height`).toBeGreaterThan(area.y);
+      expect(location.y, `${site} within view height`).toBeGreaterThan(area.y);
       expect(location.y).toBeLessThan(area.y + area.height);
     }
   }
@@ -541,12 +541,15 @@ test('portrait canvas and essential setup/move controls fit after viewport heigh
     await portraitEssentials(page, ['選び直す', '選択を解除', '確定して実行']);
     await expect(page.locator('.battlefield-selection')).toContainText(`${target}・確定待ち`);
   }
+  // The match view opens on the top-down default; re-choosing and clearing keep it exactly where it is.
+  const matchPose = await canvas.getAttribute('data-camera-pose');
   await page.getByRole('button', { name: '選び直す', exact: true }).click();
   await expect(page.locator('.confirm')).toHaveCount(0);
-  await expect(canvas).toHaveAttribute('data-camera-preset', 'selection-fit');
+  await expect(canvas).toHaveAttribute('data-camera-preset', 'top');
   await tap(page, target, !!isMobile);
   await page.getByRole('button', { name: '選択を解除', exact: true }).click();
-  await expect(canvas).toHaveAttribute('data-camera-preset', 'full');
+  await expect(canvas).toHaveAttribute('data-camera-preset', 'top');
+  await expect(canvas).toHaveAttribute('data-camera-pose', matchPose!);
   expect(await page.evaluate(() => localStorage.getItem('military-chess:cpu-match:v1'))).toBe(saved);
   await expect(page.locator('.board')).toHaveCount(0);
 });

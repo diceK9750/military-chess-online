@@ -10,7 +10,7 @@ import {PieceLegend} from './PieceLegend';
 import {CompactPiecePicker} from './CompactPiecePicker';
 import {useMobileScreen} from './viewport';
 import {RuleReference} from '../ui/RuleReference';
-import {readSelectionZoom,SELECTION_ZOOM_KEY} from './viewport';
+import {DEFAULT_PLAY_CAMERA} from './camera';
 
 export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart, onPieceDrop, onAnimationChange, onReplayComplete, onUnavailable, endgame, commands, primaryControls, caption,primaryCommands,secondaryContent,compactMode=true,stageOverlay,stageHeading,playback }: { stageOverlay?:ReactNode; stageHeading?:ReactNode; playback?:ReactNode; compactMode?:boolean; state: BattlefieldViewState; commands?: ReactNode; primaryControls?:ReactNode; caption?: ReactNode; primaryCommands?:(open:()=>void)=>ReactNode; secondaryContent?:ReactNode; onUnavailable?(): void; endgame?: { fresh?: boolean; label: string; reason: string; onNew?(): void; onReplay?(): void; onSave?(): void } } & BattlefieldHandlers) {
   const host = useRef<HTMLDivElement>(null);
@@ -18,14 +18,14 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
   const resultPanel = useRef<HTMLDivElement>(null);
   const [settings, setSettings] = useState(readVisualSettings);
   const mobile=useMobileScreen();
-  const [selectionZoom,setSelectionZoom]=useState(readSelectionZoom);
   const [automatic] = useState(() => autoQuality({width:window.innerWidth,dpr:window.devicePixelRatio||1,memory:(navigator as Navigator & {deviceMemory?:number}).deviceMemory}));
   const [settingError,setSettingError] = useState('');
   const quality = settings.quality === 'auto' ? automatic : settings.quality;
-  const renderState = useMemo(() => ({...state, quality, autoSelectionZoom:mobile&&selectionZoom, overlay:settings.overlay, freshVictory:!!endgame?.fresh && state.result?.winner===state.viewer}), [state,quality,mobile,selectionZoom,settings.overlay,endgame?.fresh]);
+  const renderState = useMemo(() => ({...state, quality, overlay:settings.overlay, freshVictory:!!endgame?.fresh && state.result?.winner===state.viewer}), [state,quality,settings.overlay,endgame?.fresh]);
   const current = useRef({ state:renderState, onSiteSelect, onLaneSelect, onDragStart, onPieceDrop, onAnimationChange,onReplayComplete,onUnavailable });
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [camera, setCamera] = useState<CameraPreset>('full');
+  const homeCamera: CameraPreset = state.phase === 'replay' ? 'full' : DEFAULT_PLAY_CAMERA;
+  const [camera, setCamera] = useState<CameraPreset>(homeCamera);
   const [busy, setBusy] = useState(false);
   const compact=mobile&&compactMode&&status!=='error';
   const [detailsOpen,setDetailsOpen]=useState(false),moreButton=useRef<HTMLButtonElement>(null);
@@ -38,7 +38,6 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
   }
   current.current = { state:renderState, onSiteSelect, onLaneSelect, onDragStart, onPieceDrop, onAnimationChange,onReplayComplete,onUnavailable };
   useEffect(() => { try { localStorage.setItem(VISUAL_SETTINGS_KEY,JSON.stringify(settings)); setSettingError(''); } catch { setSettingError('表示設定を保存できません。対局は続けられます。'); } },[settings]);
-  useEffect(()=>{try{localStorage.setItem(SELECTION_ZOOM_KEY,String(selectionZoom));}catch{setSettingError('拡大設定を保存できません。対局は続けられます。');}},[selectionZoom]);
   useEffect(() => {
     let cancelled = false;
     let restarting = false;
@@ -80,7 +79,6 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
   const replay = state.phase === 'replay';
   const outcome = state.result?.winner === null ? 'draw' : state.result?.winner === state.viewer ? 'victory' : 'defeat';
   const selected = state.pieces.find(piece => piece.position === interaction.selectedSite);
-  useEffect(() => { if(mobile&&selectionZoom&&interaction.selectedSite)setCamera('selection-fit');else if (camera==='selection-fit'&&(!mobile||!selectionZoom||!interaction.selectedSite)||camera==='selected'&&!interaction.selectedSite) setCamera('full'); }, [mobile,selectionZoom,interaction.selectedSite]);
   const name = selected && !selected.unknown ? PIECES[selected.type].label : null;
   useEffect(() => {
     if (!state.finished || !endgame) return;
@@ -89,13 +87,14 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
   }, [state.finished, endgame?.label, status]);
   const last = state.lastMove;
   const lastText = last ? `${last.actor === state.viewer ? '自軍' : 'CPU'} ${last.from} → ${last.to}${last.lane ? `（${last.lane}列）` : ''} ${last.type ? PIECES[last.type].label : '不明駒'}` : 'まだ着手はありません';
-  const overview=(replay||((camera==='selected'||camera==='selection-fit')&&interaction.selectedSite&&!state.finished))?<BattlefieldOverview state={state}/>:null;
-  const presets: readonly [CameraPreset, string][] = [['full','全景'],['front','自軍正面'],['enemy','敵軍正面'],['top','真上'],['selected','選択中の駒'],['last','直前の手を追う']];
+  // Tied to the zoomed camera, not to the selection, so clearing a selection cannot reflow (and refit) the stage.
+  const overview=(replay||(camera==='selected'&&!state.finished))?<BattlefieldOverview state={state}/>:null;
+  const presets: readonly [CameraPreset, string, string][] = [['top','真上','真上'],['full','全景','全景'],['front','自軍正面','自軍'],['enemy','敵軍正面','敵軍'],['selected','選択中の駒','選択'],['last','直前の手を追う','前手']];
   const cameras=(<div className="battlefield-cameras" aria-label="カメラ視点">
-      {presets.map(([preset,label],index) => <button key={preset} aria-label={label} aria-pressed={camera === preset||preset==='selected'&&camera==='selection-fit'} disabled={status !== 'ready' || preset === 'selected' && !interaction.selectedSite || preset === 'last' && !last} onClick={() => { const next=preset==='selected'&&mobile&&selectionZoom?'selection-fit':preset;setCamera(next); renderer.current?.setCamera(next);if(!compact)host.current?.scrollIntoView?.({block:'center',behavior:'instant'}); }}>{compact?['全景','自軍','敵軍','真上','選択','前手'][index]:label}</button>)}
+      {presets.map(([preset,label,short]) => <button key={preset} aria-label={label} aria-pressed={camera === preset} disabled={status !== 'ready' || preset === 'selected' && !interaction.selectedSite || preset === 'last' && !last} onClick={() => { setCamera(preset); renderer.current?.setCamera(preset);if(!compact)host.current?.scrollIntoView?.({block:'center',behavior:'instant'}); }}>{compact?short:label}</button>)}
     </div>);
   return <section className={'battlefield-panel battlefield-' + status+(compact?' mobile-battlefield':'')+(replay?' chronicle-theater':'')} aria-label="三次元戦場">
-    <div className="battlefield-header"><strong>{setup ? '三次元配置戦場' : '三次元戦場'} <small>{setup ? `${state.pieces.length} / 23枚` : `${state.moveCount}手目`}</small></strong><span className={'battlefield-turn'+(state.finished?' is-ended':'')} role="status">{setup ? '配置中' : replay ? '戦史再現 · 全駒公開' : state.finished ? '終局' : state.playerTurn === state.viewer ? busy ? '移動・戦闘を表示中' : 'あなたの手番' : 'CPU手番'}</span><button disabled={status !== 'ready'} onClick={() => { setCamera('full'); renderer.current?.reset(); }}>視点を戻す</button></div>
+    <div className="battlefield-header"><strong>{setup ? '三次元配置戦場' : '三次元戦場'} <small>{setup ? `${state.pieces.length} / 23枚` : `${state.moveCount}手目`}</small></strong><span className={'battlefield-turn'+(state.finished?' is-ended':'')} role="status">{setup ? '配置中' : replay ? '戦史再現 · 全駒公開' : state.finished ? '終局' : state.playerTurn === state.viewer ? busy ? '移動・戦闘を表示中' : 'あなたの手番' : 'CPU手番'}</span><button disabled={status !== 'ready'} onClick={() => { setCamera(homeCamera); renderer.current?.reset(); }}>視点を戻す</button></div>
     {!compact&&cameras}
     <p className="next-action battlefield-next" role="status" aria-label="次の操作">{setup?(interaction.selectedSite?'② 金枠の入れ替え先を選ぶ → 軍議操作で陣形保存・配置確定':'① 自軍駒を選ぶ → ② 入れ替える → ③ 陣形保存・配置確定'):replay?'見どころで場面を選ぶ → 再生 → 速度を変更。操作は下の軍議操作へ。':state.finished?'対局終了。結果を確認し、新しい対局・戦史再現・保存へ。':busy?'移動・戦闘を表示中。完了するまでお待ちください。':state.playerTurn!==state.viewer?'CPUの手番。応手をお待ちください。':interaction.pendingSite?interaction.laneCandidates.length>1&&!interaction.selectedLane?'③ C列／D列を選ぶ → 再タップまたは「確定して実行」':'③ 移動先を再タップ、または「確定して実行」':interaction.selectedSite?'② 金枠の移動先を選ぶ':'あなたの手番 · ① 自軍駒を選ぶ'}{setup&&<button className="secondary" onClick={()=>host.current?.parentElement?.querySelector('.formation-library')?.scrollIntoView({block:'start',behavior:'instant'})}>陣形保存・読込へ</button>}</p>
     {stageHeading&&<div className="compact-story-heading">{stageHeading}</div>}
@@ -122,7 +121,7 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
     <p className="battlefield-selection" role="status">{setup ? interaction.selectedSite ? `${name} ${interaction.selectedSite}・金枠が交換先` : '自軍23枚のみ表示・CPU配置は非表示' : replay ? '鑑賞専用・着手と保存状態は変更されません' : state.finished ? '終局・全駒公開' : busy ? '移動・戦闘を表示中・操作は少しお待ちください' : !interaction.interactionEnabled ? 'CPUの手番' : interaction.pendingSite ? `${name} ${interaction.selectedSite} → ${interaction.pendingSite}・確定待ち` + (interaction.laneCandidates.length > 1 && !interaction.selectedLane ? '・使用列を選択' : `${interaction.selectedLane ? `・${interaction.selectedLane}列` : ''}・再タップで実行`) : interaction.selectedSite ? `${name} ${interaction.selectedSite}・移動可能 ${new Set(interaction.legalTargets).size}地点` : '青＝自軍 / 赤＝敵軍 · 金枠＋移＝合法移動先'}</p>
     <div className={compact?'mobile-details':'battlefield-extras'} hidden={compact&&!detailsOpen} role={compact?'region':undefined} aria-label={compact?'戦場の詳細操作':undefined}>
     {compact&&<div className="mobile-sheet-header"><strong>保存・参謀・設定</strong><button onClick={()=>{setDetailsOpen(false);moreButton.current?.focus();}}>詳細を閉じる</button></div>}
-    <details className="battlefield-settings"><summary>戦場設定 · {quality === 'light' ? '軽量' : quality === 'high' ? '高品質' : '標準'}</summary><label>描画品質 <select aria-label="描画品質" disabled={busy} value={settings.quality} onChange={e=>setSettings(v=>({...v,quality:e.target.value as QualityChoice}))}><option value="auto">自動</option><option value="high">高品質</option><option value="standard">標準</option><option value="light">軽量</option></select></label><label><input type="checkbox" aria-label="選択時に自動拡大" checked={selectionZoom} onChange={e=>setSelectionZoom(e.target.checked)}/>選択時に自動拡大（スマートフォン）</label><label><input aria-label="戦況レイヤー" type="checkbox" checked={settings.overlay} disabled={busy} onChange={e=>setSettings(v=>({...v,overlay:e.target.checked}))}/>戦況レイヤー</label><small>敵の接近位置・突破口・公開情報の経路。敵の攻撃範囲や勝率ではありません。</small>{settings.overlay&&<p role="status">自軍本陣付近の敵 {approachingEnemies(state).length}枚 · 選択駒の合法地点 {new Set(state.interaction.legalTargets).size}か所</p>}{settingError&&<p role="status">{settingError}</p>}</details>
+    <details className="battlefield-settings"><summary>戦場設定 · {quality === 'light' ? '軽量' : quality === 'high' ? '高品質' : '標準'}</summary><label>描画品質 <select aria-label="描画品質" disabled={busy} value={settings.quality} onChange={e=>setSettings(v=>({...v,quality:e.target.value as QualityChoice}))}><option value="auto">自動</option><option value="high">高品質</option><option value="standard">標準</option><option value="light">軽量</option></select></label><label><input aria-label="戦況レイヤー" type="checkbox" checked={settings.overlay} disabled={busy} onChange={e=>setSettings(v=>({...v,overlay:e.target.checked}))}/>戦況レイヤー</label><small>敵の接近位置・突破口・公開情報の経路。敵の攻撃範囲や勝率ではありません。</small>{settings.overlay&&<p role="status">自軍本陣付近の敵 {approachingEnemies(state).length}枚 · 選択駒の合法地点 {new Set(state.interaction.legalTargets).size}か所</p>}{settingError&&<p role="status">{settingError}</p>}</details>
     {(!replay||compact)&&caption}
     <details className="battlefield-key"><summary>駒の見分け方</summary><p><span className="rank-key generals">⬡ 金＝将官・兜と外套</span><span className="rank-key colonels">● 銀＝佐官・肩章</span><span className="rank-key officers">■ 水色＝尉官・軽装と銃</span> · 各群の印は強い順に3・2・1。敵の不明駒は共通外見です。</p><PieceLegend/></details>
     {(!compact||!primaryCommands)&&<div className="battlefield-viewport"><div className="battlefield-primary">{primaryControls}{overview}</div></div>}

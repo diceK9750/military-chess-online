@@ -47,5 +47,3 @@ export function useMobileScreen(){
  useEffect(()=>{const media=window.matchMedia?.(COMPACT_SCREEN_QUERY);if(!media)return;const update=()=>setMobile(media.matches);update();media.addEventListener?.('change',update);return()=>media.removeEventListener?.('change',update);},[]);
  return mobile;
 }
-export const SELECTION_ZOOM_KEY='military-chess:selection-zoom:v1';
-export function readSelectionZoom(){try{return localStorage.getItem(SELECTION_ZOOM_KEY)!=='false';}catch{return true;}}

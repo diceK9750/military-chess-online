@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { SITES, territory } from '../game/board';
 import type { Site } from '../game/types';
-import { fullCameraDistance, selectionCameraFrame, selectionCameraUpdate } from './camera';
+import { DEFAULT_PLAY_CAMERA, fullCameraDistance, isTopDownPitch, selectionCameraFrame } from './camera';
 import { SELECTED_PIECE_SCALE, selectionMarker } from './selectionPresentation';
 import { sitePoint, type BattlefieldViewState } from './state';
 
@@ -62,30 +62,10 @@ test('pending destination is included without duplicating a legal target or muta
   expect(selectionCameraFrame(1, 1, 'B4', targets, 'B5')).toEqual(selectionCameraFrame(1, 1, 'B4', targets));
 });
 
-test('automatic focus starts on selection, preserves manual overview, and follows a new own selection', () => {
-  const idle = view(null), selected = view('B4');
-  expect(selectionCameraUpdate(idle, selected, 'full')).toBe('selected');
-  expect(selectionCameraUpdate(null, selected, 'full')).toBe('selected');
-  expect(selectionCameraUpdate(selected, selected, 'full')).toBeNull();
-  const pending = { ...selected, interaction: { ...selected.interaction, pendingSite: 'B5' as const } };
-  expect(selectionCameraUpdate(selected, pending, 'full')).toBeNull();
-  expect(selectionCameraUpdate(selected, pending, 'selected')).toBe('selected');
-  expect(selectionCameraUpdate(pending, view('E4'), 'full')).toBe('selected');
-});
-
-test('clear, cancel, move, turn switch, lost interaction, and game end restore overview', () => {
-  const selected = view('B4');
-  const changes: BattlefieldViewState[] = [view(null), { ...selected, moveCount: 1 }, { ...selected, playerTurn: 2 }, { ...selected, viewer: 2 }, { ...selected, finished: true }, { ...selected, interaction: { ...selected.interaction, interactionEnabled: false } }];
-  for (const next of changes) expect(selectionCameraUpdate(selected, next, 'selected')).toBe('full');
-  expect(selectionCameraUpdate(selected, view(null), 'enemy')).toBe('full');
-});
-
-test('dragging, replay, and hidden enemy selection never trigger auto-focus', () => {
-  const idle = view(null), selected = view('B4');
-  expect(selectionCameraUpdate(idle, selected, 'full', true)).toBeNull();
-  expect(selectionCameraUpdate(idle, { ...selected, phase: 'replay' }, 'full')).toBeNull();
-  expect(selectionCameraUpdate(idle, view('F6'), 'full')).toBeNull();
-  expect(selectionCameraUpdate(idle, { ...selected, interaction: { ...selected.interaction, interactionEnabled: false } }, 'full')).toBeNull();
+test('the in-play default camera is the straight top-down view', () => {
+  expect(DEFAULT_PLAY_CAMERA).toBe('top');
+  expect(isTopDownPitch(Math.PI / 2)).toBe(true);
+  expect(isTopDownPitch(Math.atan2(.86, .6))).toBe(false); // the old tilted overview keeps standing cards
 });
 
 test('legal, selected, and pending markers have independent shapes and explicit wording', () => {

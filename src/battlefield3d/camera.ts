@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Vector3 } from 'three';
-import { sitePoint, type BattlefieldViewState, type CameraPreset } from './state';
+import { sitePoint, type CameraPreset } from './state';
 import type { Player, Site } from '../game/types';
 
 export interface SelectionCameraFrame {
@@ -45,17 +45,12 @@ export function selectionCameraFrame(aspect: number, viewer: Player, selected: S
   return { position: [camera.position.x, camera.position.y, camera.position.z], target, sites, bounds: { minX, maxX, minZ, maxZ, maxY: 2.2 } };
 }
 
-/** Display-only selection lifecycle. A manual overview stays put until a different piece is selected. */
-export function selectionCameraUpdate(previous: BattlefieldViewState | null, next: BattlefieldViewState, current: CameraPreset, dragging = false): CameraPreset | null {
-  if (next.phase === 'replay' || dragging) return null;
-  const selected = next.interaction.selectedSite;
-  const previousSelected = previous?.interaction.selectedSite;
-  const own = selected && next.pieces.some(piece => piece.position === selected && piece.owner === next.viewer && !piece.unknown);
-  const changedTurn = previous && (previous.viewer !== next.viewer || previous.playerTurn !== next.playerTurn || previous.moveCount !== next.moveCount);
-  if (previous?.viewer !== undefined && previous.viewer !== next.viewer) return 'full';
-  if ((!own || next.finished || !next.interaction.interactionEnabled || changedTurn) && (previousSelected || current === 'selected')) return 'full';
-  if (own && next.interaction.interactionEnabled && !next.finished && (selected !== previousSelected || current === 'selected')) return 'selected';
-  return null;
+/** The in-play board opens straight from above, player's side at the bottom; "視点を戻す" returns here. */
+export const DEFAULT_PLAY_CAMERA: CameraPreset = 'top';
+
+/** Steeper than ~77 degrees reads as a plan view: character cards lie flat instead of standing. */
+export function isTopDownPitch(pitch: number): boolean {
+  return pitch > 1.35;
 }
 
 /** Fit the entire board and nameplates; display-only, shared with browser picking tests. */
@@ -71,6 +66,24 @@ export function fullCameraDistance(aspect: number, top = false): number {
     if (fits) return distance;
   }
   return 34;
+}
+
+/**
+ * Straight-down framing of the whole board. `topInset` is the fraction of the canvas height covered by
+ * HTML overlays along the top edge (HQ chips, last-move bar); the board is fitted and centred below them.
+ */
+export function topDownFrame(aspect: number, viewer: Player, topInset = 0): { position: [number, number, number]; target: [number, number, number] } {
+  const safeAspect = Math.max(.15, Number.isFinite(aspect) ? aspect : 1), inset = Math.max(0, Math.min(.35, topInset));
+  const top = .97 - 2 * inset, bottom = -.97, center = (top + bottom) / 2, half = (top - bottom) / 2;
+  const camera = new PerspectiveCamera(42, safeAspect, .1, 100), tan = Math.tan(21 * Math.PI / 180);
+  let height = 34;
+  for (let candidate = 6; candidate <= 34; candidate += .05) {
+    camera.position.set(0, candidate, .001); camera.lookAt(0, .25, 0); camera.updateMatrixWorld();
+    const fits = [-3.65, 3.65].every(x => [-4.7, 4.7].every(z => { const p = new Vector3(x, .4, z).project(camera); return Math.abs(p.x) <= .96 && Math.abs(p.y) <= half; }));
+    if (fits) { height = candidate; break; }
+  }
+  const side = viewer === 1 ? 1 : -1, shift = side * center * (height - .4) * tan;
+  return { position: [0, height, shift + side * .001], target: [0, .25, shift] };
 }
 
 /** Display-only fit. HQ contributes both physical halves, not an extra logical cell. */
