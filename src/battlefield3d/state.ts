@@ -13,7 +13,7 @@ export interface BattlefieldViewState {
   readonly overlay?: boolean;
   readonly autoSelectionZoom?: boolean;
   readonly freshVictory?: boolean;
-  readonly cinematic?: { readonly shot: 'opening'|'march'|'battle'|'breach'|'pressure'|'decisive'|'summary'; readonly speed: number; readonly playing: boolean; readonly title: string; readonly ending: boolean; readonly chapter?:string; readonly subtitle?:string; readonly summary?:string };
+  readonly cinematic?: { readonly shot: 'opening'|'march'|'battle'|'breach'|'pressure'|'decisive'|'summary'; readonly speed: number; readonly playing: boolean; readonly title: string; readonly ending: boolean; readonly chapter?:string; readonly subtitle?:string; readonly summary?:string; /** Narration dwell after the move settles (ms); enables the documentary drift. */ readonly dwell?:number; /** Title card on air: enables the opening crane. */ readonly intro?:boolean };
   readonly viewer: Player;
   readonly moveCount: number;
   readonly finished: boolean;

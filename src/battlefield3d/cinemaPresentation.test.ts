@@ -1,5 +1,5 @@
 import {expect,test} from 'vitest';
-import {cinemaTiming,cinemaDelay,cinemaPlaybackRetime,cinemaPlaybackSchedule,cinemaShot} from './cinemaPresentation';
+import {CINEMA_FINALE_HOLD,cinemaTiming,cinemaDelay,cinemaPlaybackRetime,cinemaPlaybackSchedule,cinemaShot} from './cinemaPresentation';
 const ordinary={title:'行軍',text:'移動',move:'B2 → B3',kinds:[]};
 test('film speed never skips a contact or decisive move and delay covers all phases',()=>{
  for(const speed of [.5,1,2])for(const battle of [false,true])for(const decisive of [false,true]){
@@ -31,4 +31,8 @@ test('playback retiming preserves progress through the contact phases and narrat
  const slowEnd=slow.march+slow.clash+slow.exit,fastEnd=fast.march+fast.clash+fast.exit;
  expect(cinemaPlaybackRetime(slowEnd+slow.tail/2,slow,fast)).toBeCloseTo(fastEnd+fast.tail/2);
  expect(cinemaPlaybackRetime(slow.duration+1000,slow,fast)).toBe(fast.duration);
+});
+test('the closing move holds for the finale at every speed, and ordinary moves stay brisk',()=>{
+ for(const speed of [.5,1,2]){expect(cinemaDelay({...ordinary,kinds:['decisive','summary']},speed,true,false)).toBe(CINEMA_FINALE_HOLD/speed);expect(cinemaPlaybackSchedule({...ordinary,kinds:['decisive','summary']},speed,true,false).tail).toBeGreaterThan(2000/speed);}
+ expect(cinemaDelay(ordinary,1,true,false)).toBeLessThan(2000);
 });

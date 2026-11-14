@@ -148,3 +148,54 @@ test.each([320, 390, 1280])('initial unit nameplates stay inside the actual %s-p
 
 
 
+function characters() { const found: THREE.Mesh[] = []; rendered.scene!.traverse(o => { if (o.name === 'historical-character' && o instanceof THREE.Mesh) found.push(o); }); return found; }
+function plaques() { let count = 0; for (const squad of squads()) squad.traverse(o => { if (o instanceof THREE.Mesh && o.name !== 'historical-character' && o.material instanceof THREE.MeshBasicMaterial && o.material.map instanceof THREE.CanvasTexture) count++; }); return count; }
+test('every historical unit is one anime-board-v1 character billboard with no invented followers', async () => {
+  const deployment = [...defaultPlacement(1), ...defaultPlacement(2)].map(p => ({ owner: p.owner, position: p.position!, unknown: false as const, type: p.type }));
+  const canvas = await mount({ ...state(deployment), quality: 'high' });
+  expect(canvas.dataset.characters).toBe('anime-board-v1'); expect(canvas.dataset.followers).toBe('0');
+  expect(characters()).toHaveLength(46);
+  const sheets = new Set(characters().map(c => ((c.material as THREE.MeshBasicMaterial).map as THREE.Texture & { image?: { src?: string } })));
+  expect(sheets.size).toBeLessThanOrEqual(16);
+  // Billboards face the camera regardless of the squad's facing.
+  const camera = rendered.camera!, toCamera = new THREE.Vector3();
+  for (const c of characters()) { const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(c.getWorldQuaternion(new THREE.Quaternion())); toCamera.copy(camera.position).sub(c.getWorldPosition(new THREE.Vector3())).normalize(); expect(normal.dot(toCamera)).toBeGreaterThan(.8); }
+  expect(plaques()).toBe(0);
+});
+test('during a battle only the two actors carry nameplates, and the settled frame keeps one on the mover', async () => {
+  const { before, next } = conflict('ATTACKER'); await mount(before); renderer!.update(next); frame(1500);
+  expect(plaques()).toBe(2); frame(2750); expect(plaques()).toBe(1); expect(queue.size).toBe(0);
+});
+test('the opening crane runs only while the title card is on air, then idles on the master shot', async () => {
+  const deployment = [piece(1, 'B2'), piece(2, 'B7')], opening = { ...state(deployment), cinematic: { ...state(deployment).cinematic!, intro: true } };
+  const canvas = await mount(opening); expect(canvas.dataset.tvCamera).toBe('flyover'); const first = canvas.dataset.cameraPose;
+  frame(1200); expect(canvas.dataset.cameraPose).not.toBe(first); frame(2401); expect(canvas.dataset.tvCamera).toBeUndefined(); expect(queue.size).toBe(0);
+});
+test('skipping the title card lands the crane on the overview at once', async () => {
+  const deployment = [piece(1, 'B2')], plain = state(deployment), opening = { ...plain, cinematic: { ...plain.cinematic!, intro: true } };
+  const reference = await mount(plain); const overview = reference.dataset.cameraPose; renderer!.dispose(); renderer = undefined; document.body.replaceChildren();
+  const canvas = await mount(opening); frame(500); expect(canvas.dataset.cameraPose).not.toBe(overview);
+  renderer!.update({ ...opening, cinematic: { ...opening.cinematic, intro: false } }); frame(501); expect(canvas.dataset.cameraPose).toBe(overview); expect(queue.size).toBe(0);
+});
+test('reduced motion never runs the opening crane', async () => {
+  reduced = true; const deployment = [piece(1, 'B2')], plain = state(deployment);
+  const canvas = await mount({ ...plain, cinematic: { ...plain.cinematic!, intro: true } }); expect(canvas.dataset.tvCamera).toBeUndefined(); expect(queue.size).toBe(0);
+});
+test('a narration dwell keeps a slow drift on air, and the final move reports completion only after it', async () => {
+  const { before, next } = conflict('ATTACKER'), final = { ...next, cinematic: { ...next.cinematic, shot: 'decisive' as const, ending: true, dwell: 2000 } };
+  const complete = vi.fn(); const host = document.createElement('div'); document.body.append(host); Object.defineProperties(host, { clientWidth: { get: () => width }, clientHeight: { get: () => height } });
+  renderer = await createBattlefield(host, before, failures, { onSiteSelect: vi.fn(), onLaneSelect: vi.fn(), onReplayComplete: complete }); frame(0);
+  const canvas = host.querySelector('canvas')!; renderer.update(final); const t = cinemaTiming(1, true, true), done = t.march + t.clash + t.exit;
+  frame(t.march + 100); expect(canvas.dataset.tvCamera).toBe('push-in');
+  frame(done + 500); expect(canvas.dataset.tvCamera).toBe('linger'); expectSnapshot(final.pieces); expect(complete).not.toHaveBeenCalled(); const drift = canvas.dataset.cameraPose;
+  frame(done + 1200); expect(canvas.dataset.cameraPose).not.toBe(drift);
+  frame(done + 2001); expect(canvas.dataset.tvCamera).toBeUndefined(); expect(canvas.dataset.shot).toBe('summary'); expect(canvas.dataset.framing).toBe('overview'); expect(queue.size).toBe(0); frame(done + 2100); expect(complete).toHaveBeenCalledWith(1);
+});
+test('shot grading follows the recorded action and HQ banners show only in wide shots', async () => {
+  const { before, next } = conflict('MUTUAL'), canvas = await mount(before); expect(canvas.dataset.mood).toBe('opening');
+  const banners = () => { const found: THREE.Object3D[] = []; rendered.scene!.traverse(o => { if (o instanceof THREE.Mesh && o.renderOrder === 10 && !squads().some(s => { let p: THREE.Object3D | null = o; while (p) { if (p === s) return true; p = p.parent; } return false; }) && o.parent?.parent === rendered.scene && o.scale.x > 1.5) found.push(o); }); return found; };
+  expect(banners()).toHaveLength(2); expect(banners().every(b => b.visible)).toBe(true);
+  renderer!.update(next); frame(1500); expect(rendered.scene!.getObjectByName('historical-impact-light')).toBeInstanceOf(THREE.PointLight);
+  const camera = rendered.camera!; for (const b of banners()) expect(b.visible).toBe(camera.position.distanceTo(b.getWorldPosition(new THREE.Vector3())) > 9);
+  frame(2750); expect(canvas.dataset.mood).toBe('battle'); expect(banners().every(b => b.visible)).toBe(true);
+});

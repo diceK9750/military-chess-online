@@ -53,9 +53,9 @@ function battleDisclosures(events: readonly GameEvent[], initialPieces: readonly
   return lines;
 }
 
-export function LocalGame({ initial, onChange, mode = 'debug', difficulty = 'easy', cpuSeed = 0, initialPlacements, onNewGame, onSave, onTitle }: {
+export function LocalGame({ initial, onChange, mode = 'debug', difficulty = 'easy', cpuSeed = 0, initialPlacements, onNewGame, onSave, onTitle, recordedAt }: {
   initial: GameState; onChange?(game: GameState): void; mode?: 'debug' | 'cpu'; difficulty?: Difficulty; cpuSeed?: number;
-  initialPlacements?: { readonly p1: readonly Piece[]; readonly p2: readonly Piece[] }; onNewGame?(): void; onSave?(): void; onTitle?(): void;
+  initialPlacements?: { readonly p1: readonly Piece[]; readonly p2: readonly Piece[] }; onNewGame?(): void; onSave?(): void; onTitle?(): void; recordedAt?: string;
 }) {
   const [game, setGame] = useState(initial);
   const [fallback, setFallback] = useState(false);
@@ -219,7 +219,7 @@ export function LocalGame({ initial, onChange, mode = 'debug', difficulty = 'eas
     <details className="history" aria-label="対局履歴"><summary>対局履歴（{game.events.length}件）</summary><ol>{game.events.map((event, index) => <li key={index}>{eventText(event, mode)}</li>)}</ol>{!game.events.length && <p>検証用の盤面です。駒を選んで開始できます。</p>}</details>
     {game.result && mode === 'cpu' && initialPlacements && <details className="postgame"><summary>終局後の全駒・初期配置・戦闘を確認</summary><p>この対局は終了したため、両軍の情報を表示します。</p>{([1, 2] as const).map(side => <div key={side}><h3>{side === 1 ? 'あなた' : 'コンピューター'}の初期配置</h3><ul>{initialPlacements[side === 1 ? 'p1' : 'p2'].map(piece => <li key={piece.id}>{piece.position}：{PIECES[piece.type].label}</li>)}</ul></div>)}<h3>戦闘の双方の駒種類</h3><ol>{battleDisclosures(game.events, [...initialPlacements.p1, ...initialPlacements.p2]).map((line, index) => <li key={index}>{line}</li>)}</ol><p>全着手は上の対局履歴で確認できます。</p></details>}
   </>;
-  if(game.result&&replaying&&initialPlacements)return <Chronicle onSave={onSave} onTitle={onTitle} game={game} initial={initialPlacements} onClose={()=>{replayFocusReturn.current=true;setReplaying(false);}}/>;
+  if(game.result&&replaying&&initialPlacements)return <Chronicle onSave={onSave} onTitle={onTitle} recordedAt={recordedAt} game={game} initial={initialPlacements} onClose={()=>{replayFocusReturn.current=true;setReplaying(false);}}/>;
   return <section className="game-screen">
     <div className="section-heading"><div><p className="eyebrow">02 / {mode === 'cpu' ? '対CPU戦' : '開発用対局'}</p><h2 ref={gameHeadingRef} tabIndex={-1}>{game.result ? '対局終了' : cpuThinking ? 'CPUの手番' : mode === 'cpu' ? 'あなたの手番' : `P${game.turn}の手番`}</h2></div><span className="badge">{game.moveCount}手</span></div>
     <div className="triple-layout play-layout"><RuleReference side="left" /><div className={"game-surfaces" + (fallback ? " has-fallback" : "")}>
