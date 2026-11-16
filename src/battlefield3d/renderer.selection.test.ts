@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { Box3, Mesh, PerspectiveCamera, Vector3, type Camera, type Object3D } from 'three';
+import { Box3, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3, type Camera, type Object3D } from 'three';
 import { createBattlefield, type BattlefieldRenderer } from './renderer';
 import { sitePoint, type BattlefieldViewState } from './state';
 import type { Site } from '../game/types';
@@ -25,14 +25,14 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
   vi.stubGlobal('ResizeObserver', class { observe = vi.fn(); disconnect = vi.fn(); });
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: reduced })));
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ fillRect: vi.fn(), strokeRect: vi.fn(), fillText: vi.fn() } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ fillRect: vi.fn(), strokeRect: vi.fn(), fillText: vi.fn(), strokeText: vi.fn() } as unknown as CanvasRenderingContext2D);
   backend.render.mockImplementation((scene: Object3D, camera: Camera) => { scene.updateMatrixWorld(); camera.updateMatrixWorld(); });
 });
 afterEach(() => { renderer?.dispose(); renderer = undefined; document.body.replaceChildren(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 function view(selected = false): BattlefieldViewState {
   return { viewer: 1, playerTurn: 1, moveCount: 0, finished: false, battleSite: null, lastMove: null,
-    pieces: [{ owner: 1, position: 'B4', unknown: false, type: 'general' }, { owner: 1, position: 'E4', unknown: false, type: 'engineer' }],
+    pieces: [{ owner: 1, position: 'B4', unknown: false, type: 'general' }, { owner: 1, position: 'C4', unknown: false, type: 'aircraft' }, { owner: 1, position: 'E4', unknown: false, type: 'engineer' }],
     interaction: { selectedSite: selected ? 'B4' : null, legalTargets: selected ? ['B5', 'A4', 'C4'] : [], pendingSite: null, laneCandidates: [], selectedLane: undefined, interactionEnabled: true },
   };
 }
@@ -169,4 +169,137 @@ test('legal destination and its confirmation retap keep identical framing and si
   tap('B4'); expect(canvas.dataset.selectedSite).toBe('B4'); expect(canvas.dataset.cameraPose).toBe(overview);
   tap('B5'); expect(canvas.dataset.pendingSite).toBe('B5'); expect(canvas.dataset.cameraPose).toBe(overview);
   tap('B5'); expect(chosen).toEqual(['B4', 'B5', 'B5']); expect(canvas.dataset.cameraPreset).toBe('top'); expect(canvas.dataset.cameraPose).toBe(overview);
+});
+
+
+function sceneOf() { return backend.render.mock.calls.at(-1)![0] as Object3D; }
+function findMesh(pred: (mesh: Mesh) => boolean) {
+  let found: Mesh | undefined;
+  sceneOf().traverse(object => { if (!found && object instanceof Mesh && pred(object)) found = object; });
+  expect(found).toBeDefined();
+  return found!;
+}
+function sizedHost(width: number, height: number) {
+  const element = document.createElement('div'); document.body.append(element);
+  Object.defineProperties(element, { clientWidth: { value: width }, clientHeight: { value: height } });
+  return element;
+}
+function plateSize(mesh: Mesh) {
+  const scale = new Vector3(); mesh.getWorldScale(scale);
+  const parameters = (mesh.geometry as unknown as { parameters: { width: number; height: number } }).parameters;
+  return { width: parameters.width * scale.x, height: parameters.height * scale.y, scale };
+}
+function glyphHeight(mesh: Mesh) {
+  // Front nameplates share one font-to-bitmap ratio (80/96) and the same plane height, so world glyph height is this product.
+  return (80 / 96) * plateSize(mesh).height;
+}
+function plaqueDistance(canvas: HTMLCanvasElement) {
+  const pose = canvas.dataset.cameraPose!.split('/').map(Number);
+  return Math.min(1.35, Math.max(.85, new Vector3(pose[0], pose[1], pose[2]).distanceTo(new Vector3(pose[3], pose[4], pose[5])) / 12));
+}
+
+test('nameplates paint in front of the sprite and stay on the feet, with tags on the top side', async () => {
+  const element = host();
+  renderer = await createBattlefield(element, view(true), vi.fn(), { onSiteSelect: vi.fn(), onLaneSelect: vi.fn() });
+  draw();
+  const canvas = element.querySelector('canvas')!;
+  expect(canvas.dataset.spriteLayout).toBe('flat');
+  expect(canvas.dataset.labelDensity).toBe('phone');
+  const plaque = findMesh(mesh => mesh.userData.plaque && mesh.userData.site === 'B4');
+  const sprite = findMesh(mesh => mesh.userData.actorSheet && mesh.userData.site === 'B4');
+  const selectedTag = findMesh(mesh => mesh.userData.selectionTag && mesh.userData.site === 'B4');
+  const moveTag = findMesh(mesh => mesh.userData.selectionTag && mesh.userData.site === 'B5');
+  const material = plaque.material as MeshBasicMaterial;
+  expect(material.depthTest).toBe(false);
+  expect(material.depthWrite).toBe(false);
+  expect(material.transparent).toBe(true);
+  expect(plaque.renderOrder).toBeGreaterThan(sprite.renderOrder);
+  const origin = sitePoint('B4'), plaqueWorld = new Vector3(), tagWorld = new Vector3(), spriteWorld = new Vector3();
+  plaque.getWorldPosition(plaqueWorld); selectedTag.getWorldPosition(tagWorld); sprite.getWorldPosition(spriteWorld);
+  expect(plaqueWorld.z).toBeGreaterThan(origin.z);
+  expect(tagWorld.z).toBeLessThan(origin.z);
+  expect(moveTag.position.z).toBeLessThan(sitePoint('B5').z);
+  // The taller phone nameplate still ends before the selection tag, so "選択" cannot cover the name.
+  const plaqueScale = new Vector3(); plaque.getWorldScale(plaqueScale);
+  const nameHalf = 0.29 * plaqueScale.y / 2, tagHalf = 0.25 * selectedTag.scale.y / 2;
+  expect(tagWorld.z + tagHalf).toBeLessThan(plaqueWorld.z - nameHalf);
+  // Unselected own names stay about 1.5× tall and 1.2× wide, inside the cell. The selected name matches that world size.
+  const own = findMesh(mesh => mesh.userData.plaque && mesh.userData.site === 'E4');
+  const ownWorld = new Vector3(), ownScale = new Vector3(); own.getWorldPosition(ownWorld); own.getWorldScale(ownScale);
+  const base = plaqueDistance(canvas) * (own.userData.labelScale ?? 1);
+  expect(own.scale.y / base).toBeCloseTo(1.5, 5);
+  expect(own.scale.x / base).toBeCloseTo(1.2, 5);
+  expect(0.8 * ownScale.x).toBeLessThan(1);
+  const expectedX = plaqueDistance(canvas) * (plaque.userData.labelScale ?? 1) * 1.2;
+  const expectedY = plaqueDistance(canvas) * (plaque.userData.labelScale ?? 1) * 1.5;
+  expect(plaqueScale.x).toBeCloseTo(expectedX, 5);
+  expect(plaqueScale.y).toBeCloseTo(expectedY, 5);
+  const neighbour = findMesh(mesh => mesh.userData.plaque && mesh.userData.site === 'C4');
+  const neighbourScale = new Vector3(); neighbour.getWorldScale(neighbourScale);
+  expect(0.8 * plaqueScale.x / 2 + 0.8 * neighbourScale.x / 2).toBeLessThan(1);
+});
+
+test('phone enemy and selected nameplates use the same glyph height as unselected own names, with a narrower "?" plate', async () => {
+  const initial = { ...view(true), pieces: [...view(true).pieces, { owner: 2 as const, position: 'A6' as const, unknown: true as const }, { owner: 2 as const, position: 'HQ-P2' as const, unknown: true as const }] };
+  renderer = await createBattlefield(host(), initial, vi.fn(), { onSiteSelect: vi.fn(), onLaneSelect: vi.fn() });
+  draw();
+  const own = findMesh(mesh => mesh.userData.plaque && mesh.userData.site === 'E4');
+  const selected = findMesh(mesh => mesh.userData.plaque && mesh.userData.site === 'B4');
+  const enemy = findMesh(mesh => mesh.userData.plaque && mesh.userData.site === 'A6');
+  const hq = findMesh(mesh => mesh.userData.plaque && mesh.userData.site === 'HQ-P2');
+  const enemyWorld = new Vector3(); enemy.getWorldPosition(enemyWorld);
+  expect(enemy.userData.privacyStable).toBe(true);
+  expect((enemy.material as MeshBasicMaterial).transparent).toBe(true);
+  expect(enemy.renderOrder).toBeGreaterThan(findMesh(mesh => mesh.userData.actorSheet && mesh.userData.site === 'A6').renderOrder);
+  expect(glyphHeight(selected)).toBeCloseTo(glyphHeight(own), 5);
+  expect(glyphHeight(enemy)).toBeCloseTo(glyphHeight(own), 5);
+  expect(glyphHeight(hq)).toBeCloseTo(glyphHeight(own), 5);
+  expect(plateSize(enemy).width).toBeLessThan(plateSize(own).width * .6);
+  expect(plateSize(hq).width).toBeLessThan(plateSize(own).width);
+  expect(plateSize(hq).width).toBeGreaterThan(plateSize(enemy).width);
+  expect(enemy.userData.plaqueWidth).toBe(0.38);
+  expect(hq.userData.plaqueWidth).toBe(0.56);
+  // Sits at the public foot drop, so the narrow box stays over the pedestal rather than covering the cloak.
+  expect(enemyWorld.z).toBeGreaterThan(sitePoint('A6').z);
+});
+
+test('desktop nameplates stay uniformly scaled, and a tilted view keeps tags in front of the piece', async () => {
+  const element = sizedHost(1392, 643);
+  const initial = { ...view(true), pieces: [...view(true).pieces, { owner: 2 as const, position: 'A6' as const, unknown: true as const }] };
+  renderer = await createBattlefield(element, initial, vi.fn(), { onSiteSelect: vi.fn(), onLaneSelect: vi.fn() });
+  draw();
+  const canvas = element.querySelector('canvas')!;
+  expect(canvas.dataset.labelDensity).toBe('desktop');
+  expect(canvas.dataset.spriteLayout).toBe('flat');
+  const plaque = findMesh(mesh => mesh.userData.plaque && mesh.userData.site === 'B4');
+  const own = findMesh(mesh => mesh.userData.plaque && mesh.userData.site === 'E4');
+  const selectedTag = findMesh(mesh => mesh.userData.selectionTag && mesh.userData.site === 'B4');
+  const plaqueScale = new Vector3(), ownScale = new Vector3();
+  plaque.getWorldScale(plaqueScale); own.getWorldScale(ownScale);
+  expect(plaque.scale.x).toBeCloseTo(plaque.scale.y, 5);
+  expect(plaque.scale.y).toBeCloseTo(plaque.scale.z, 5);
+  const expected = plaqueDistance(canvas) * (plaque.userData.labelScale ?? 1);
+  expect(plaqueScale.x).toBeCloseTo(expected, 5);
+  expect(plaqueScale.y).toBeCloseTo(expected, 5);
+  expect(ownScale.x).toBeCloseTo(expected, 5);
+  const enemy = findMesh(mesh => mesh.userData.plaque && mesh.userData.site === 'A6');
+  expect(glyphHeight(plaque)).toBeCloseTo(glyphHeight(own), 5);
+  expect(glyphHeight(enemy)).toBeCloseTo(glyphHeight(own), 5);
+  expect(plateSize(enemy).width).toBeLessThan(plateSize(own).width * .6);
+  expect(selectedTag.position.z).toBeLessThan(sitePoint('B4').z);
+  renderer.setCamera('full'); draw();
+  expect(canvas.dataset.spriteLayout).toBe('standing');
+  const standingTag = findMesh(mesh => mesh.userData.selectionTag && mesh.userData.site === 'B4');
+  expect(standingTag.position.z).toBeGreaterThan(sitePoint('B4').z);
+});
+
+test('viewer 2 also keeps the name at the feet and the selection tag at the top of the cell', async () => {
+  const element = host();
+  renderer = await createBattlefield(element, { ...view(true), viewer: 2 }, vi.fn(), { onSiteSelect: vi.fn(), onLaneSelect: vi.fn() });
+  draw();
+  const origin = sitePoint('B4'), plaqueWorld = new Vector3(), tagWorld = new Vector3();
+  findMesh(mesh => mesh.userData.plaque && mesh.userData.site === 'B4').getWorldPosition(plaqueWorld);
+  findMesh(mesh => mesh.userData.selectionTag && mesh.userData.site === 'B4').getWorldPosition(tagWorld);
+  expect(plaqueWorld.z).toBeLessThan(origin.z);
+  expect(tagWorld.z).toBeGreaterThan(origin.z);
 });

@@ -80,6 +80,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   let frame = 0;
   let resizeFrame = 0;
   let lastSize = '';
+  let lastPhoneLabels: boolean | undefined;
   let observer: ResizeObserver | undefined;
   // Top-down is the default and the reset target. Selecting pieces never moves the camera.
   let cameraPreset: CameraPreset = DEFAULT_PLAY_CAMERA;
@@ -90,7 +91,17 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   const SPRITE_SIZE = 1.08, SPRITE_BASE = .2, SPRITE_LABEL_SCALE = .8;
   // Seen from straight above, upright cards would collapse into slivers: lay them flat, centred in the cell, with the name tag at the feet.
   // FLAT_Y clears the wooden badge (top ≈ .24) and the side ring so the figure is never buried.
-  const FLAT_SCALE = .8, FLAT_LIFT = .05, FLAT_Y = .29, FLAT_PLAQUE_DROP = .35, FLAT_LABEL_SCALE = .74;
+  // On a phone-width stage the nameplate grows mainly in height (~1.5×) so the glyphs stay inside the cell; a slightly shorter drop keeps it off the next row.
+  const FLAT_SCALE = .8, FLAT_LIFT = .05, FLAT_Y = .29, FLAT_PLAQUE_DROP = .35, FLAT_PLAQUE_DROP_PHONE = .28, FLAT_LABEL_SCALE = .74;
+  const PHONE_LABEL_WIDTH = 600, PHONE_LABEL_SCALE_X = 1.2, PHONE_LABEL_SCALE_Y = 1.5, TAG_FLAT_OFFSET = .32;
+  const PLAQUE_HEIGHT = .29, PLAQUE_WIDTH = .8, PLAQUE_WIDTH_MARK = .38, PLAQUE_WIDTH_ENEMY = .56, PLAQUE_FONT = 80, PLAQUE_BITMAP_H = 96;
+  function isPhoneLabels() { return host.clientWidth <= PHONE_LABEL_WIDTH; }
+  function plaqueWidthFor(text: string, unknown: boolean) { return !unknown ? PLAQUE_WIDTH : text === '?' ? PLAQUE_WIDTH_MARK : PLAQUE_WIDTH_ENEMY; }
+  const plaqueFaces = new Map<number, THREE.PlaneGeometry>();
+  function plaqueFace(width: number) {
+    const cached = plaqueFaces.get(width); if (cached) return cached;
+    const plane = geometry(new THREE.PlaneGeometry(width, PLAQUE_HEIGHT)); plaqueFaces.set(width, plane); return plane;
+  }
   type Actor = { mesh: THREE.Mesh; sheet: SpriteSheetKey; phase: number; index: number; home: THREE.Vector3; plaque?: THREE.Object3D };
   const actors: Actor[] = [];
   const sheetMaterials = new Map<SpriteSheetKey, THREE.MeshBasicMaterial>();
@@ -111,21 +122,29 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   function mesh(shape: THREE.BufferGeometry, surface: THREE.Material, x: number, y: number, z: number, group: THREE.Object3D = scene) {
     const object = new THREE.Mesh(shape, surface); object.position.set(x, y, z); group.add(object); return object;
   }
-  function label(text: string, ink: string, background: string, wide = false) {
-    const key = `${text}/${ink}/${background}/${wide}`;
+  function label(text: string, ink: string, background: string, wide = false, front = false, planeWidth = PLAQUE_WIDTH) {
+    const key = `${text}/${ink}/${background}/${wide}/${front}/${planeWidth}`;
     const cached = labelCache.get(key); if (cached) return cached;
-    const bitmap = document.createElement('canvas'); bitmap.width = 256; bitmap.height = wide ? 96 : 256;
+    const bitmap = document.createElement('canvas');
+    bitmap.height = wide ? PLAQUE_BITMAP_H : 256;
+    // Narrow plates keep the same font size and a matching aspect, so the glyph is not squashed.
+    bitmap.width = wide && front && planeWidth !== PLAQUE_WIDTH ? Math.max(96, Math.round(PLAQUE_BITMAP_H * (planeWidth / PLAQUE_HEIGHT))) : 256;
     const ctx = bitmap.getContext('2d'); if (!ctx) throw new Error('Canvas2D unavailable');
-    ctx.fillStyle = background; ctx.fillRect(0, 0, 256, bitmap.height);
-    ctx.strokeStyle = ink; ctx.lineWidth = 4; ctx.strokeRect(4, 4, 248, bitmap.height - 8);
+    const { width: bw, height: bh } = bitmap;
+    const pad = front ? 6 : 4;
+    ctx.fillStyle = background; ctx.fillRect(0, 0, bw, bh);
+    ctx.strokeStyle = ink; ctx.lineWidth = front ? 10 : 4; ctx.strokeRect(pad, pad, bw - pad * 2, bh - pad * 2);
     ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const lines = text.split('\n');
     lines.forEach((line, index) => {
-      ctx.font = `700 ${lines.length === 1 ? (wide ? 72 : 68) : index === 0 ? 78 : 50}px "Yu Gothic", "Meiryo", sans-serif`;
-      ctx.fillText(line, 128, wide ? 50 : lines.length === 1 ? 132 : index === 0 ? 85 : 182, 225);
+      ctx.font = `700 ${lines.length === 1 ? (wide ? (front ? PLAQUE_FONT : 72) : 68) : index === 0 ? 78 : 50}px "Yu Gothic", "Meiryo", sans-serif`;
+      const y = wide ? bh / 2 : lines.length === 1 ? 132 : index === 0 ? 85 : 182;
+      const maxW = bw - pad * 2 - 8;
+      if (front) { ctx.lineJoin = 'round'; ctx.miterLimit = 2; ctx.lineWidth = 5; ctx.strokeText(line, bw / 2, y, maxW); }
+      ctx.fillText(line, bw / 2, y, maxW);
     });
     const texture = new THREE.CanvasTexture(bitmap); texture.colorSpace = THREE.SRGBColorSpace; textures.add(texture);
-    const surface = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, depthTest: false }); materials.add(surface); labelCache.set(key, surface); return surface;
+    const surface = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, depthTest: false, depthWrite: !front, transparent: front }); materials.add(surface); labelCache.set(key, surface); return surface;
   }
   function frameGeometry(sheet: SpriteSheetKey, index: number) {
     const id = `${sheet}/${index}`, cached = frameGeometries.get(id); if (cached) return cached;
@@ -179,10 +198,20 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
       // Flat: the figure's middle sits just above the cell centre, so it never spills onto the cell behind.
       if (flat) actor.mesh.position.addScaledVector(actorUp, FLAT_LIFT - height / 2).setY(FLAT_Y);
       if (actor.plaque) {
+        const phone = isPhoneLabels();
         actor.plaque.userData.labelScale = flat ? FLAT_LABEL_SCALE : SPRITE_LABEL_SCALE;
-        if (flat) actor.plaque.position.copy(actor.home).addScaledVector(actorUp, -FLAT_PLAQUE_DROP).setY(FLAT_Y + .05);
+        // Taller own-side phone plates sit slightly closer in; enemy "?" keeps the public foot drop so it does not cover the cloak.
+        const drop = phone && !actor.plaque.userData.privacyStable ? FLAT_PLAQUE_DROP_PHONE : FLAT_PLAQUE_DROP;
+        if (flat) actor.plaque.position.copy(actor.home).addScaledVector(actorUp, -drop).setY(FLAT_Y + .05);
         else actor.plaque.position.copy(actor.mesh.position).addScaledVector(actorUp, height + .1);
       }
+    }
+    const toward = state.viewer === 1 ? 1 : -1;
+    for (const tag of billboards) {
+      if (!tag.userData.selectionTag) continue;
+      const p = sitePoint(tag.userData.site as Site);
+      if (flat) tag.position.set(p.x, FLAT_Y + .08, p.z - toward * TAG_FLAT_OFFSET);
+      else tag.position.set(p.x, .34, p.z + toward * .35);
     }
   }
   const ghostShape=geometry(new THREE.ConeGeometry(.3,.65,5));
@@ -197,7 +226,21 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
         const effects = effectsFrame?.(now) ?? false;
         const active = moving || effects;
         orientActors();
-        billboards.forEach(label => {label.quaternion.copy(camera.quaternion);label.getWorldPosition(labelPosition);label.scale.setScalar((label.userData.privacyStable ? 1 : Math.min(1.35,Math.max(.85,labelPosition.distanceTo(camera.position)/12))) * (label.userData.focusScale ?? 1) * (label.userData.labelScale ?? 1));});
+        const plaqueDistance = Math.min(1.35,Math.max(.85,camera.position.distanceTo(controls.target)/12));
+        billboards.forEach(label => {
+          label.quaternion.copy(camera.quaternion); label.getWorldPosition(labelPosition);
+          const distance = Math.min(1.35,Math.max(.85,labelPosition.distanceTo(camera.position)/12));
+          if (label.userData.plaque) {
+            // One shared distance, so own, selected and enemy glyphs are the same size on a given viewport.
+            const scale = plaqueDistance * (label.userData.labelScale ?? 1);
+            let sx = scale, sy = scale;
+            if (isPhoneLabels()) { sx *= PHONE_LABEL_SCALE_X; sy *= PHONE_LABEL_SCALE_Y; }
+            const parentScale = label.parent && label.parent.scale.x !== 0 ? label.parent.scale.x : 1;
+            label.scale.set(sx / parentScale, sy / parentScale, scale / parentScale);
+          } else {
+            label.scale.setScalar((label.userData.privacyStable ? 1 : distance) * (label.userData.focusScale ?? 1) * (label.userData.labelScale ?? 1));
+          }
+        });
         canvas.dataset.cameraPose = camera.position.toArray().join('/') + '/' + controls.target.toArray().join('/');
         renderer.render(scene, camera);
         if (!moving) animateFrame=undefined;
@@ -259,11 +302,15 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     const width = Math.max(1, host.clientWidth), height = Math.max(1, host.clientHeight);
     const ratio = Math.min(window.devicePixelRatio || 1, qualityProfile(state.quality??'standard').pixelRatio);
     canvas.dataset.quality=state.quality??'standard';canvas.dataset.pixelRatio=String(ratio);
-    const size = `${width}/${height}/${ratio}`;
+    const phone = isPhoneLabels();
+    canvas.dataset.labelDensity = phone ? 'phone' : 'desktop';
+    const size = `${width}/${height}/${ratio}/${phone}`;
     if (size === lastSize) return;
-    lastSize = size;
+    const phoneChanged = lastPhoneLabels !== undefined && lastPhoneLabels !== phone;
+    lastPhoneLabels = phone; lastSize = size;
     renderer.setPixelRatio(ratio);
     renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix(); setCamera(cameraPreset);
+    if (phoneChanged) rebuild?.();
   }
   function lost(event: Event) { event.preventDefault(); onFailure(); }
   function pick(event: PointerEvent, ground = false) {
@@ -588,9 +635,11 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
         }
         const text = piece.unknown ? piece.position.startsWith('HQ') ? '敵駒' : '?' : PIECES[piece.type].label;
         const engraving = mesh(baseName, label(text, '#2b251d', '#c8a779', true), x, .223, z + .22, group); engraving.rotation.x = -Math.PI / 2; engraving.userData = { site: piece.position };
-        const plaque = mesh(face, label(text, own ? '#173547' : '#fff3df', own ? '#fff7dc' : '#743e36', true), x, Math.max(1.14,1.2*stature), z, group);
-        plaque.renderOrder=5;
-        plaque.userData = { site: piece.position, ...(selectedPiece ? {focusScale:1.12} : {}), ...(piece.unknown ? {privacyStable:true} : {}) }; billboards.push(plaque);
+        const phone = isPhoneLabels();
+        const plateWidth = plaqueWidthFor(text, piece.unknown);
+        const plaque = mesh(plaqueFace(plateWidth), label(text, phone ? '#1a1814' : own ? '#173547' : '#fff3df', phone ? '#ffffff' : own ? '#fff7dc' : '#743e36', true, true, plateWidth), x, Math.max(1.14,1.2*stature), z, group);
+        plaque.renderOrder=8;
+        plaque.userData = { site: piece.position, plaque: true, plaqueWidth: plateWidth, ...(piece.unknown ? {privacyStable:true} : {}) }; billboards.push(plaque);
         if (actor) { actor.plaque = plaque; plaque.userData.labelScale = SPRITE_LABEL_SCALE; }
       }
       units.add(moving);
@@ -699,7 +748,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
           mark.rotation.x=-Math.PI/2;mark.userData={site};if(selected)mark.scale.setScalar(1.16);
         }
         const tag=mesh(pending||selected?focusTag:geometryTag,label(presentation.text,'#29261d',pending?'#ffd58d':selected?'#adf5f0':'#ffe18a',true),x,.34,z+(state.viewer===1?.35:-.35),overlays);
-        tag.userData={site};tag.renderOrder=6;billboards.push(tag);
+        tag.userData={site,selectionTag:true};tag.renderOrder=6;billboards.push(tag);
       }
       if(interaction.selectedSite&&interaction.pendingSite){const a=sitePoint(interaction.selectedSite),b=sitePoint(interaction.pendingSite),dir=new THREE.Vector3(b.x-a.x,0,b.z-a.z);const shaft=mesh(arrowShaft,pendingMaterial,(a.x+b.x)/2,.25,(a.z+b.z)/2,overlays);shaft.scale.y=dir.length();shaft.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir.normalize());const head=mesh(arrowHead,pendingMaterial,b.x,.25,b.z,overlays);head.quaternion.copy(shaft.quaternion);}
       for (const lane of interaction.laneCandidates) {
