@@ -20,12 +20,31 @@ export function spriteSheet(piece: BattlefieldPiece): SpriteSheetKey {
 export function spriteUrl(sheet: SpriteSheetKey, base = import.meta.env.BASE_URL) {
   return `${base}sprites/anime-board-v1/${sheet}.webp`;
 }
-const loopLength = (sheet: SpriteSheetKey) => (SPRITE_SHEETS[sheet].durations as readonly number[]).reduce((sum, ms) => sum + ms, 0);
-/** Frame index for a looping sheet at `elapsed` ms. */
+// Playback edits reference original atlas cells. Reverse the same poses on recovery
+// to avoid doubled gloves (engineer 9), collar seams and the abrupt return cut.
+export const IDLE_EDITS: Partial<Record<SpriteSheetKey, readonly (readonly [number, number])[]>> = {
+  lieutenant: [[0,950],[1,150],[2,670],[1,160],[0,580],[11,150],[10,670],[11,160]],
+  engineer: [[0,800],[1,110],[2,260],[3,110],[4,140],[5,110],[6,390],[7,130],[8,240],[10,180],[11,300],
+    [10,180],[8,180],[7,130],[6,260],[5,110],[4,140],[3,110],[2,260],[1,110]],
+  colonel: [[0,900],[1,110],[2,350],[3,85],[4,85],[5,95],[6,150],[7,155],[8,230],[9,155],[10,145],
+    [11,130],[12,900],[11,140],[10,160],[9,165],[8,230],[7,160],[6,150],[5,95],[4,85],[3,85],[2,300],[1,120]],
+};
+const timelines = new Map<SpriteSheetKey, {ends:number[]; cells:number[]; duration:number}>();
+function timeline(sheet: SpriteSheetKey) {
+  const previous = timelines.get(sheet);
+  if (previous) return previous;
+  const cells:number[] = [], ends:number[] = [];
+  let duration = 0;
+  const sequence = IDLE_EDITS[sheet] ?? SPRITE_SHEETS[sheet].durations.map((ms,index)=>[index,ms] as const);
+  for (const [index,ms] of sequence) { cells.push(index); duration += ms; ends.push(duration); }
+  const value = {ends,cells,duration};
+  timelines.set(sheet, value);
+  return value;
+}
 export function spriteFrame(sheet: SpriteSheetKey, elapsed: number) {
-  const durations = SPRITE_SHEETS[sheet].durations as readonly number[];
-  let t = ((elapsed % loopLength(sheet)) + loopLength(sheet)) % loopLength(sheet);
-  for (let index = 0; index < durations.length; index++) { if (t < durations[index]) return index; t -= durations[index]; }
+  const { ends, cells, duration } = timeline(sheet);
+  const time = ((elapsed % duration) + duration) % duration;
+  for (let i=0;i<ends.length;i++) if (time<ends[i]) return cells[i];
   return 0;
 }
 /**
@@ -50,9 +69,9 @@ export function travelProfile(profile: { duration: number; height: number; easin
   const glide = profile.height >= .5;
   return {
     duration: Math.round(Math.max(520, profile.duration * 2.1)),
-    hop: glide ? profile.height : Math.max(.1, profile.height * 1.2),
+    hop: glide ? profile.height : profile.easing === 'heavy' ? .048 : Math.max(.1, profile.height * 1.12),
     lean: profile.easing === 'heavy' ? .05 : profile.easing === 'rush' ? .16 : .11,
-    settle: profile.easing === 'heavy' ? .035 : .07,
+    settle: glide ? .014 : profile.easing === 'heavy' ? .028 : .05,
     easing: glide ? 'glide' : profile.easing === 'linear' ? 'smooth' : profile.easing,
   };
 }
@@ -66,7 +85,7 @@ export function travelEase(easing: TravelProfile['easing'], p: number) {
 export function travelPose(profile: TravelProfile, progress: number) {
   const travelEnd = .82, p = Math.min(1, progress / travelEnd), travel = travelEase(profile.easing, p);
   const hop = Math.sin(p * Math.PI) * profile.hop;
-  const lean = Math.sin(p * Math.PI) * profile.lean;
+  const lean = (Math.sin(p * Math.PI) - .36 * Math.sin(p * Math.PI * 2)) * profile.lean;
   const s = progress <= travelEnd ? 0 : (progress - travelEnd) / (1 - travelEnd);
   const squash = s && s < 1 ? Math.sin(s * Math.PI) * profile.settle * (1 - s * .4) : 0;
   return { travel, hop, lean, squash };

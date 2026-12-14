@@ -1,3 +1,4 @@
+import { chartBackground, finish } from './terrain';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SITES } from '../game/board';
@@ -88,11 +89,11 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   let lastFocus: { site: Site; targets: readonly Site[]; pending: Site | null } | null = null;
   let hasUpdated = false;
   // Character sprites: one atlas per public type plus one shared neutral sheet for unrevealed enemies.
-  const SPRITE_SIZE = 1.08, SPRITE_BASE = .2, SPRITE_LABEL_SCALE = .8;
+  const SPRITE_SIZE = 1.08, SPRITE_BASE = .265, SPRITE_LABEL_SCALE = .8;
   // Seen from straight above, upright cards would collapse into slivers: lay them flat, centred in the cell, with the name tag at the feet.
   // FLAT_Y clears the wooden badge (top ≈ .24) and the side ring so the figure is never buried.
   // On a phone-width stage the nameplate grows mainly in height (~1.5×) so the glyphs stay inside the cell; a slightly shorter drop keeps it off the next row.
-  const FLAT_SCALE = .8, FLAT_LIFT = .05, FLAT_Y = .29, FLAT_PLAQUE_DROP = .35, FLAT_PLAQUE_DROP_PHONE = .28, FLAT_LABEL_SCALE = .74;
+  const FLAT_SCALE = .82, FLAT_LIFT = .05, FLAT_Y = .29, FLAT_PLAQUE_DROP = .35, FLAT_PLAQUE_DROP_PHONE = .28, FLAT_LABEL_SCALE = .74;
   const PHONE_LABEL_WIDTH = 600, PHONE_LABEL_SCALE_X = 1.2, PHONE_LABEL_SCALE_Y = 1.5, TAG_FLAT_OFFSET = .32;
   const PLAQUE_HEIGHT = .29, PLAQUE_WIDTH = .8, PLAQUE_WIDTH_MARK = .38, PLAQUE_WIDTH_ENEMY = .56, PLAQUE_FONT = 80, PLAQUE_BITMAP_H = 96;
   function isPhoneLabels() { return host.clientWidth <= PHONE_LABEL_WIDTH; }
@@ -122,8 +123,8 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   function mesh(shape: THREE.BufferGeometry, surface: THREE.Material, x: number, y: number, z: number, group: THREE.Object3D = scene) {
     const object = new THREE.Mesh(shape, surface); object.position.set(x, y, z); group.add(object); return object;
   }
-  function label(text: string, ink: string, background: string, wide = false, front = false, planeWidth = PLAQUE_WIDTH) {
-    const key = `${text}/${ink}/${background}/${wide}/${front}/${planeWidth}`;
+  function label(text: string, ink: string, background: string, wide = false, front = false, planeWidth = PLAQUE_WIDTH, rank = 0) {
+    const key = `${text}/${ink}/${background}/${wide}/${front}/${planeWidth}/${rank}`;
     const cached = labelCache.get(key); if (cached) return cached;
     const bitmap = document.createElement('canvas');
     bitmap.height = wide ? PLAQUE_BITMAP_H : 256;
@@ -133,17 +134,27 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     const { width: bw, height: bh } = bitmap;
     const pad = front ? 6 : 4;
     ctx.fillStyle = background; ctx.fillRect(0, 0, bw, bh);
-    ctx.strokeStyle = ink; ctx.lineWidth = front ? 10 : 4; ctx.strokeRect(pad, pad, bw - pad * 2, bh - pad * 2);
+    ctx.strokeStyle = ink; ctx.lineWidth = front ? 7 : 4; ctx.strokeRect(pad, pad, bw - pad * 2, bh - pad * 2);
     ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (rank && front && text.length === 2) {
+      const {family,tier} = officerLook(rank);
+      ctx.fillStyle = ['','#278fba','#728196','#ac6913'][family];
+      for(let i=0;i<tier;i++) {
+        const y=bh/2-8+22*(i-(tier-1)/2);
+        for (const x of [15,bw-32]) ctx.fillRect(x,y,17,16);
+      }
+      ctx.fillStyle=ink;
+    }
     const lines = text.split('\n');
     lines.forEach((line, index) => {
       ctx.font = `700 ${lines.length === 1 ? (wide ? (front ? PLAQUE_FONT : 72) : 68) : index === 0 ? 78 : 50}px "Yu Gothic", "Meiryo", sans-serif`;
       const y = wide ? bh / 2 : lines.length === 1 ? 132 : index === 0 ? 85 : 182;
       const maxW = bw - pad * 2 - 8;
-      if (front) { ctx.lineJoin = 'round'; ctx.miterLimit = 2; ctx.lineWidth = 5; ctx.strokeText(line, bw / 2, y, maxW); }
+      if (front) { ctx.lineJoin = 'round'; ctx.miterLimit = 2; ctx.lineWidth = 2; ctx.strokeText(line, bw / 2, y, maxW); }
       ctx.fillText(line, bw / 2, y, maxW);
     });
     const texture = new THREE.CanvasTexture(bitmap); texture.colorSpace = THREE.SRGBColorSpace; textures.add(texture);
+    if (front) texture.minFilter = THREE.LinearFilter;
     const surface = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, depthTest: false, depthWrite: !front, transparent: front }); materials.add(surface); labelCache.set(key, surface); return surface;
   }
   function frameGeometry(sheet: SpriteSheetKey, index: number) {
@@ -169,7 +180,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   function tickIdle() {
     const elapsed = performance.now() - idleStart; let changed = false;
     for (const actor of actors) {
-      if (!loadedSheets.has(actor.sheet)) continue;
+      if (!loadedSheets.has(actor.sheet) || actor.mesh.userData.inFlight) continue;
       const index = spriteFrame(actor.sheet, elapsed + actor.phase);
       if (index !== actor.index) { actor.index = index; actor.mesh.geometry = frameGeometry(actor.sheet, index); changed = true; }
     }
@@ -177,9 +188,14 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   }
   function scheduleIdle() {
     if (idleTimer || !idleAllowed()) return;
-    idleTimer = window.setTimeout(() => { idleTimer = 0; if (!idleAllowed()) return; tickIdle(); scheduleIdle(); }, IDLE_TICK_MS);
+    idleTimer = window.setTimeout(() => { idleTimer = 0; if (!idleAllowed()) return; tickIdle(); scheduleIdle(); }, state.quality === 'high' ? 60 : IDLE_TICK_MS);
   }
-  function visibility() { if (document.hidden) { clearTimeout(idleTimer); idleTimer = 0; } else { tickIdle(); scheduleIdle(); } }
+  function visibility() {
+    clearTimeout(idleTimer); idleTimer = 0;
+    if (document.hidden) { cancelAnimationFrame(frame); frame=0; return; }
+    if (!reducedMotion.matches) { tickIdle(); scheduleIdle(); }
+    requestDraw();
+  }
   function orientActors() {
     if (!actors.length) return;
     viewOffset.copy(camera.position).sub(controls.target);
@@ -199,7 +215,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
       if (flat) actor.mesh.position.addScaledVector(actorUp, FLAT_LIFT - height / 2).setY(FLAT_Y);
       if (actor.plaque) {
         const phone = isPhoneLabels();
-        actor.plaque.userData.labelScale = flat ? FLAT_LABEL_SCALE : SPRITE_LABEL_SCALE;
+        actor.plaque.userData.labelScale = flat ? (phone ? FLAT_LABEL_SCALE : .86) : SPRITE_LABEL_SCALE;
         // Taller own-side phone plates sit slightly closer in; enemy "?" keeps the public foot drop so it does not cover the cloak.
         const drop = phone && !actor.plaque.userData.privacyStable ? FLAT_PLAQUE_DROP_PHONE : FLAT_PLAQUE_DROP;
         if (flat) actor.plaque.position.copy(actor.home).addScaledVector(actorUp, -drop).setY(FLAT_Y + .05);
@@ -217,7 +233,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   const ghostShape=geometry(new THREE.ConeGeometry(.3,.65,5));
   const ghostSurface=new THREE.MeshBasicMaterial({color:'#a9f1ef',transparent:true,opacity:.55});materials.add(ghostSurface);
   function requestDraw() {
-    if (disposed || frame) return;
+    if (disposed || frame || document.hidden) return;
     frame = requestAnimationFrame(now => {
       frame = 0;
       if (disposed) return;
@@ -414,7 +430,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   function dispose() {
     if (disposed) return; disposed = true;
     cancelAnimationFrame(frame); cancelAnimationFrame(resizeFrame); observer?.disconnect();
-    clearTimeout(idleTimer); idleTimer = 0; document.removeEventListener('visibilitychange', visibility); actors.length = 0;
+    clearTimeout(idleTimer); idleTimer = 0; document.removeEventListener('visibilitychange', visibility); reducedMotion.removeEventListener?.('change',visibility); actors.length = 0;
     canvas.removeEventListener('webglcontextlost', lost);
     canvas.removeEventListener('pointerdown', down, true); canvas.removeEventListener('pointermove', movePointer);
     canvas.removeEventListener('pointerup', up, true); canvas.removeEventListener('pointercancel', cancelPointer, true);
@@ -424,25 +440,35 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     scene.clear(); labelCache.clear(); backend.dispose(); canvas.remove();
   }
   try {
-    scene.add(new THREE.HemisphereLight('#fff8df', '#45574e', 2.4));
-    const sun = new THREE.DirectionalLight('#fff0c9', 2.2); sun.position.set(-5, 10, 7); scene.add(sun);
-    const soil = material('#594535'), grass = material('#b5b08a'), alternate = material('#aaa77e');
-    const wood = material('#aa8a59'), river = material('#658d92');
-    const blue = material('#375f78'), red = material('#86534b');
+    scene.background=chartBackground(textures);
+    scene.add(new THREE.HemisphereLight('#fff6e3', '#446666', 2.05));
+    const sun = new THREE.DirectionalLight('#fff0d4', 2.1); sun.position.set(-5, 10, 7); scene.add(sun);
+    const soil = material('#38281f'), grass = finish(material('#b4c596'),'meadow',textures);
+    const alternate = material('#94b19a'); alternate.map=grass.map;
+    const path = finish(material('#c1c09b'),'path',textures);
+    const wood = finish(material('#ca9559'),'walnut',textures);
+    const river = finish(material('#469fae'),'stream',textures);
+    const blue = material('#225674'), red = material('#923932');
     const tile = geometry(new THREE.BoxGeometry(0.96, 0.06, 0.96));
     const wideTile = geometry(new THREE.BoxGeometry(1.96, 0.06, 0.96));
     mesh(geometry(new THREE.BoxGeometry(7.3, 0.5, 9.3)), soil, 0, -0.34, 0);
-    mesh(geometry(new THREE.BoxGeometry(7.2, 0.1, 9.2)), grass, 0, -0.05, 0);
-    const lacquer = material('#423329'), ink = material('#5a5845');
+    mesh(geometry(new THREE.BoxGeometry(7.2, 0.1, 9.2)), wood, 0, -0.05, 0);
+    const lacquer = material('#35272a'), ink = material('#253e42');
+    const inlay=material('#f6c873'); inlay.metalness=.38; inlay.roughness=.32;
+    for (const x of [-3.48,3.48]) {
+      mesh(geometry(new THREE.BoxGeometry(.04,.04,9.06)),inlay,x,.03,0);
+      for (const z of [-4.5,4.5]) mesh(geometry(new THREE.BoxGeometry(.36,.12,.38)),inlay,x,.04,z);
+    }
+    for (const z of [-4.46,4.46]) mesh(geometry(new THREE.BoxGeometry(7,.04,.04)),inlay,0,.03,z);
     for (const x of [-3.6, 3.6]) mesh(geometry(new THREE.BoxGeometry(.2, .18, 9.4)), lacquer, x, -.04, 0);
     for (const z of [-4.6, 4.6]) mesh(geometry(new THREE.BoxGeometry(7.4, .18, .2)), lacquer, 0, -.04, z);
     for (let row = 0; row <= 8; row++) mesh(geometry(new THREE.BoxGeometry(6.05, .008, .012)), ink, 0, .078, row - 4);
-    for (let col = 0; col <= 6; col++) mesh(geometry(new THREE.BoxGeometry(.012, .008, 8.05)), ink, col - 3, .078, 0);
+    for (let col = 0; col <= 6; col++) mesh(geometry(new THREE.BoxGeometry(.012, .008, col===3 ? 6 : 8.05)), ink, col - 3, .078, 0);
     // A shallow boundary channel with exactly two crossing bridges.
-    mesh(geometry(new THREE.BoxGeometry(7.2, 0.04, 0.28)), river, 0, 0.025, 0);
+    mesh(geometry(new THREE.BoxGeometry(7.05, 0.04, 0.36)), river, 0, 0.072, 0);
     for (const site of SITES) {
       const { x, z } = sitePoint(site);
-      const ground = mesh(site.startsWith('HQ') ? wideTile : tile, (Math.round(x + z) % 2 === 0) ? grass : alternate, x, 0.04, z);
+      const ground = mesh(site.startsWith('HQ') ? wideTile : tile, Math.abs(x)===1.5 ? path : (Math.round(x + z) % 2 === 0) ? grass : alternate, x, 0.04, z);
       ground.userData = { site }; pickables.push(ground);
     }
     const bridge = geometry(new THREE.BoxGeometry(0.65, 0.09, 0.56));
@@ -451,7 +477,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     for (const crossing of BRIDGES) {
       const { x } = sitePoint(crossing.from);
       mesh(bridge, wood, x, 0.12, 0);
-      for (const offset of [-0.31, 0.31]) mesh(rail, wood, x + offset, 0.2, 0);
+      for (const offset of [-0.31, 0.31]) mesh(rail, inlay, x + offset, 0.2, 0);
       const tag=mesh(bridgeSign,label(crossing.from[0]+' 突破口','#32281d','#ffe3a2',true),x,.26,0);tag.rotation.x=-Math.PI/2;
     }
     const face = geometry(new THREE.PlaneGeometry(0.8, 0.29));
@@ -466,7 +492,11 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     const skin = material('#d9c8a7'), dark = material('#273a40'), brass = material('#d8b85e');
     const shape = new THREE.Shape(); shape.moveTo(-.36, -.36); shape.lineTo(.36, -.36); shape.lineTo(.39, .16); shape.lineTo(0, .49); shape.lineTo(-.39, .16); shape.closePath();
     const badge = geometry(new THREE.ExtrudeGeometry(shape, { depth: .14, bevelEnabled: true, bevelThickness: .025, bevelSize: .025, bevelSegments: 2 })); badge.rotateX(-Math.PI / 2);
-    const baseWood = material('#b08b58');
+    const enamel = [material('#3b4750'), material('#32617a'),material('#73818e'),material('#ae7336')];
+    const enemyBase = material('#432837');
+    const shadowShape=geometry(new THREE.PlaneGeometry(1,.95));
+    const shadow=finish(material('#07172a'),'felt',textures);
+    shadow.transparent=true; shadow.depthWrite=false; shadow.opacity=.85;
     const baseName = geometry(new THREE.PlaneGeometry(.54, .18));
     const armor = geometry(new THREE.BoxGeometry(.4, .33, .24));
     const tool = geometry(new THREE.BoxGeometry(.05, .38, .05));
@@ -485,7 +515,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     const regaliaShapes={box:geometry(new THREE.BoxGeometry(1,1,1)),cylinder:geometry(new THREE.CylinderGeometry(.5,.5,1,6)),cone:geometry(new THREE.ConeGeometry(.5,1,6))};
     const curtain = geometry(new THREE.BoxGeometry(1.85, 0.5, 0.04));
     const ownerRing = geometry(new THREE.TorusGeometry(.4, .03, 4, 28));
-    const ownTrim = material('#5fb3e0'), enemyTrim = material('#d36a52');
+    const ownTrim = material('#62caf8'), enemyTrim = material('#f18962');
     function addActor(piece: BattlefieldPiece, x: number, z: number, group: THREE.Object3D) {
       const sheet = spriteSheet(piece), phase = spritePhase(piece, state.viewer);
       const index = !reducedMotion.matches && loadedSheets.has(sheet) ? spriteFrame(sheet, performance.now() - idleStart + phase) : 0;
@@ -518,7 +548,8 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     const arrowMaterial = material('#e9c977');
     const arrowShaft = geometry(new THREE.CylinderGeometry(0.026, 0.026, 1, 6));
     const arrowHead = geometry(new THREE.ConeGeometry(0.12, 0.28, 6));
-    const gold = material('#efd16a'), selectedMaterial = material('#65d6df'), pendingMaterial = material('#ffa656');
+    const gold = material('#ffdc51'), selectedMaterial = material('#41f7fa'), pendingMaterial = material('#ff8d30');
+    for(const m of [gold,selectedMaterial,pendingMaterial]) m.emissive.copy(m.color).multiplyScalar(.43);
     const pendingFill = new THREE.MeshBasicMaterial({color:'#ffae59',transparent:true,opacity:.3,depthWrite:false});materials.add(pendingFill);
     const selectionFill = new THREE.MeshBasicMaterial({color:'#65d6df',transparent:true,opacity:.18,depthWrite:false});materials.add(selectionFill);
     const selectionPad = geometry(new THREE.BoxGeometry(.94,.012,.94));
@@ -545,6 +576,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
       state = next; units.clear(); overlays.clear(); billboards.length = 0; actors.length = 0;
       winningLight.intensity=next.freshVictory?16:0;
       if(next.freshVictory&&next.lastMove){const p=sitePoint(next.lastMove.to);winningLight.position.set(p.x,7,p.z+2);winningLight.target.position.set(p.x,.2,p.z);}else delete canvas.dataset.ceremony;
+      canvas.dataset.characters=spritesEnabled?'anime-board-v1':'models';
       canvas.dataset.overlay=String(!!state.overlay);
       if(previous.quality!==next.quality){lastSize='';resize();}
       if (pieceDrag && (next.moveCount !== pieceDrag.moveCount || !next.interaction.interactionEnabled)) cancelDrag();
@@ -566,10 +598,11 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
           // Actual silhouette magnification, anchored to the selected cell, not just a larger outline.
           const scale=SELECTED_PIECE_SCALE;group.scale.setScalar(scale);group.position.set(x*(1-scale),0,z*(1-scale));
         }
-        const base = mesh(badge, baseWood, x, .075, z, group); base.rotation.y = piece.owner === 1 ? 0 : Math.PI; base.userData = { site: piece.position };
-        const uniform = own ? blue : red;
         const style = identity(piece);
-        const stature = officerLook(style.rank).height;
+        const {height:stature,family} = officerLook(style.rank);
+        const base = mesh(badge, own ? enamel[family] : enemyBase, x, .092, z, group);
+        base.rotation.y = piece.owner === 1 ? 0 : Math.PI; base.userData = { site: piece.position };
+        const uniform = own ? blue : red;
         const part = (shape: THREE.BufferGeometry, surface: THREE.Material, dx: number, y: number, dz = 0) => {
           const object = mesh(shape, surface, x + dx, .2 + (y-.2)*stature, z + dz, group);
           object.userData = { site: piece.position }; return object;
@@ -634,15 +667,21 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
           }
         }
         const text = piece.unknown ? piece.position.startsWith('HQ') ? '敵駒' : '?' : PIECES[piece.type].label;
-        const engraving = mesh(baseName, label(text, '#2b251d', '#c8a779', true), x, .223, z + .22, group); engraving.rotation.x = -Math.PI / 2; engraving.userData = { site: piece.position };
+        if(spritesEnabled) {
+          const pool=mesh(shadowShape,shadow,x+.02,.098,z+.03,group);
+          pool.rotation.x=-Math.PI/2;
+        } else {
+          const engraving = mesh(baseName, label(text, '#2b251d', '#c8a779', true), x, .223, z + .22, group); engraving.rotation.x = -Math.PI / 2; engraving.userData = { site: piece.position };
+        }
         const phone = isPhoneLabels();
         const plateWidth = plaqueWidthFor(text, piece.unknown);
-        const plaque = mesh(plaqueFace(plateWidth), label(text, phone ? '#1a1814' : own ? '#173547' : '#fff3df', phone ? '#ffffff' : own ? '#fff7dc' : '#743e36', true, true, plateWidth), x, Math.max(1.14,1.2*stature), z, group);
+        const plaque = mesh(plaqueFace(plateWidth), label(text, own ? '#071d2b' : '#fffdf0', own ? (phone ? '#fffefa' : ['#fffbeb','#e0f6ff','#f5f5f6','#ffe591'][family]) : '#772628', true, true, plateWidth, style.rank), x, Math.max(1.14,1.2*stature), z, group);
         plaque.renderOrder=8;
         plaque.userData = { site: piece.position, plaque: true, plaqueWidth: plateWidth, ...(piece.unknown ? {privacyStable:true} : {}) }; billboards.push(plaque);
         if (actor) { actor.plaque = plaque; plaque.userData.labelScale = SPRITE_LABEL_SCALE; }
       }
       units.add(moving);
+      let travelMs = 0;
       if (transition && movingPiece && !reducedMotion.matches) {
         const profile=travelProfile(motionProfile(movingPiece));
         const from = sitePoint(transition.from), to = sitePoint(transition.to);
@@ -652,16 +691,17 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
           mesh(badge, movingPiece.owner === state.viewer ? blue : red, to.x, 0.16, to.z, moving);
           if (spritesEnabled) addActor(movingPiece, to.x, to.z, moving);
         }
-        const travellers = actors.filter(actor => actor.mesh.parent === moving);
+        const travellers = actors.filter(actor => actor.mesh.parent === moving || actor.mesh.parent?.parent === moving);
+        travelMs = next.freshVictory ? 1200 : profile.duration * (next.phase === 'replay' ? 1.5 : 1);
         // Lean into the on-screen direction of travel.
         const screenRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
         const side = Math.sign(screenRight.x * (to.x - from.x) + screenRight.z * (to.z - from.z)) || 1;
         const start = performance.now();
         animateFrame = now => {
-          const progress = Math.min(1, (now - start) / (next.freshVictory ? 1200 : profile.duration * (next.phase === 'replay' ? 1.5 : 1)));
+          const progress = Math.min(1, Math.max(0,now - start) / travelMs);
           const pose = travelPose(profile, progress);
           moving.position.set((from.x - to.x) * (1 - pose.travel), pose.hop, (from.z - to.z) * (1 - pose.travel));
-          for (const actor of travellers) { actor.mesh.userData.lean = -side * pose.lean; actor.mesh.userData.squash = pose.squash; }
+          for (const actor of travellers) { actor.mesh.userData.inFlight = progress < 1; actor.mesh.userData.lean = -side * pose.lean; actor.mesh.userData.squash = pose.squash; }
           if (progress === 1 && ghost) { moving.clear(); for (const actor of travellers) actors.splice(actors.indexOf(actor), 1); }
           canvas.dataset.moveProgress = progress.toFixed(2);
           if (progress === 1) delete canvas.dataset.moveProgress;
@@ -674,6 +714,8 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
         restoreFocus?.();
         fxGroup.clear();const at=sitePoint(state.battleSite),started=performance.now(),outcome=state.battleOutcome;
         canvas.dataset.battleEffect=outcome;
+        fxGroup.visible=false;
+        const contact=travelMs*.64, duration=Math.max(800,contact+370);
         const flash=mesh(ring,lightFx,at.x,.24,at.z,fxGroup);flash.rotation.x=-Math.PI/2;
         const count=qualityProfile(state.quality??'standard').particles;
         const drops=Array.from({length:count},(_,i)=>mesh(i%2?splatter:particle,i%2?inkFx:scan,at.x,.3,at.z,fxGroup));
@@ -692,12 +734,14 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
         };
         canvas.dataset.cameraDirector=focus?'focus':'manual';
         effectsFrame=now=>{
-          const t=Math.min(1,(now-started)/800);
+          const elapsed=Math.max(0,now-started);
+          const t=Math.min(1,Math.max(0,(elapsed-contact)/(duration-contact)));
+          fxGroup.visible=elapsed>=contact;
           drops.forEach((drop,i)=>{const angle=i/count*Math.PI*2;drop.position.set(at.x+Math.cos(angle)*t*.85,.5+Math.sin(t*Math.PI)*.7,at.z+Math.sin(angle)*t*.85);drop.rotation.y=angle;drop.scale.setScalar(1-t);});
           slashes.forEach(slash => { slash.scale.set(4 * (1 - t), 1, 1); slash.position.y = 1.1 + Math.sin(t * Math.PI) * .2; });
           flash.scale.setScalar(.8+t*.9);lightFx.opacity=(1-t)*.8;inkFx.opacity=(1-t)*.8;
           if(outcome==='MUTUAL'){flash.scale.x*=1.4;flash.rotation.z=t*Math.PI;}
-          if(focus&&lastManual<=started&&focusRevision===cameraRevision){const zoom=Math.sin(t*Math.PI)*.45,side=state.viewer===1?1:-1,vertical=cameraPreset==='top';camera.position.copy(cameraPosition).lerp(new THREE.Vector3(at.x,vertical?6:5,at.z+side*(vertical?.001:4)),zoom);controls.target.copy(cameraTarget).lerp(new THREE.Vector3(at.x,.3,at.z),zoom);controls.update();}
+          if(focus&&lastManual<=started&&focusRevision===cameraRevision){const zoom=Math.sin(Math.min(1,elapsed/duration)*Math.PI)*.32,side=state.viewer===1?1:-1,vertical=cameraPreset==='top';camera.position.copy(cameraPosition).lerp(new THREE.Vector3(at.x,vertical?6:5,at.z+side*(vertical?.001:4)),zoom);controls.target.copy(cameraTarget).lerp(new THREE.Vector3(at.x,.3,at.z),zoom);controls.update();}
           if(t===1){restoreFocus?.();fxGroup.clear();delete canvas.dataset.battleEffect;return false;}return true;
         };
       } else if(next.moveCount!==previous.moveCount&&!transition){restoreFocus?.();fxGroup.clear();effectsFrame=undefined;delete canvas.dataset.battleEffect;}
@@ -747,7 +791,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
           const mark=mesh(site.startsWith('HQ')?wideRing:ring,selected?selectedMaterial:gold,x,.13,z,overlays);
           mark.rotation.x=-Math.PI/2;mark.userData={site};if(selected)mark.scale.setScalar(1.16);
         }
-        const tag=mesh(pending||selected?focusTag:geometryTag,label(presentation.text,'#29261d',pending?'#ffd58d':selected?'#adf5f0':'#ffe18a',true),x,.34,z+(state.viewer===1?.35:-.35),overlays);
+        const tag=mesh(pending||selected?focusTag:geometryTag,label(presentation.text,'#29261d',pending?'#ffd58d':selected?'#adf5f0':'#ffe18a',true,true),x,.34,z+(state.viewer===1?.35:-.35),overlays);
         tag.userData={site,selectionTag:true};tag.renderOrder=6;billboards.push(tag);
       }
       if(interaction.selectedSite&&interaction.pendingSite){const a=sitePoint(interaction.selectedSite),b=sitePoint(interaction.pendingSite),dir=new THREE.Vector3(b.x-a.x,0,b.z-a.z);const shaft=mesh(arrowShaft,pendingMaterial,(a.x+b.x)/2,.25,(a.z+b.z)/2,overlays);shaft.scale.y=dir.length();shaft.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir.normalize());const head=mesh(arrowHead,pendingMaterial,b.x,.25,b.z,overlays);head.quaternion.copy(shaft.quaternion);}
@@ -788,7 +832,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     canvas.addEventListener('pointerleave',leavePointer);
     canvas.style.touchAction = 'none'; // Own-piece touch drag stays captured; blank-area touch scrolls the page.
     controls.addEventListener('change', requestDraw);
-    document.addEventListener('visibilitychange', visibility);
+    document.addEventListener('visibilitychange', visibility); reducedMotion.addEventListener?.('change',visibility);
     // Do not mutate canvas dimensions inside a ResizeObserver delivery cycle.
     observer = new ResizeObserver(() => {
       if (!disposed && !resizeFrame) resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; resize(); });

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { PIECE_TYPES } from '../game/pieces';
 import { motionProfile } from './presentation';
-import { frameUv, spriteFrame, spritePhase, spriteSheet, spriteUrl, travelPose, travelProfile } from './sprites';
+import { IDLE_EDITS, frameUv, spriteFrame, spritePhase, spriteSheet, spriteUrl, travelPose, travelProfile } from './sprites';
 import { SPRITE_SHEETS } from './spriteSheets';
 
 test('every hidden enemy uses the one neutral sheet, phase and travel whatever its real type', () => {
@@ -44,4 +44,19 @@ test('travel is longer than the old hop, eased, and settles at the destination',
   expect(travelPose(profile, .9).squash).toBeGreaterThan(0);
   expect(travelPose(profile, 1)).toMatchObject({ travel: 1, squash: 0 });
   expect(travelPose(profile, 1).hop).toBeCloseTo(0, 9);
+});
+
+test('retimed loops use only source cells, skip the observed seams and return home', () => {
+  for (const sheet of ['colonel','lieutenant','engineer'] as const) {
+    let elapsed=0;
+    for(const [cell,ms] of IDLE_EDITS[sheet]!) {
+      expect(cell).toBeLessThan(SPRITE_SHEETS[sheet].durations.length);
+      expect(spriteFrame(sheet,elapsed)).toBe(cell);
+      expect(spriteFrame(sheet,elapsed+ms-1)).toBe(cell);
+      if(sheet==='lieutenant') expect([3,9]).not.toContain(cell);
+      if(sheet==='engineer') expect(cell).not.toBe(9);
+      elapsed+=ms;
+    }
+    expect(spriteFrame(sheet,elapsed)).toBe(0);
+  }
 });

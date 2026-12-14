@@ -294,6 +294,10 @@ test('3D fixed presets replace drag and zoom without changing placement; top-dow
   await canvas.scrollIntoViewIfNeeded();
   const blank=(await canvas.boundingBox())!;await page.mouse.move(blank.x+5,blank.y+5);
   await expect(canvas).not.toHaveAttribute('data-hover-site',/./);
+  // Freeze animated portraits for the pixel-for-pixel camera assertion. The
+  // normal-motion drag and the pose, scroll and touch checks still run.
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.evaluate(()=>new Promise<void>(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
   const beforeZoom = await canvas.screenshot();
   const beforeScroll = await page.evaluate(() => window.scrollY);
   const pose = await canvas.getAttribute('data-camera-pose');
@@ -310,6 +314,7 @@ test('3D fixed presets replace drag and zoom without changing placement; top-dow
   await expect(canvas).toHaveAttribute('data-camera-pose',pose!);
   await expect(page.locator('.selection-panel')).toHaveCount(0);
   await expect(canvas).toHaveAttribute('data-camera-pose',pose!);
+  await page.emulateMedia({reducedMotion:'no-preference'});
   const cdp = await page.context().newCDPSession(page);
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x - 30, y, id: 1 }, { x: x + 30, y, id: 2 }] });
@@ -401,6 +406,12 @@ test('touch camera gestures do not select, viewport stays fixed, and idle render
   await expect(page.locator('.battlefield-turn')).not.toContainText('表示中');
   await page.waitForTimeout(450);
   const frames = () => page.evaluate(() => (window as unknown as { battlefieldTestFrames: { frames: number } }).battlefieldTestFrames.frames);
+  // Atlas ticks are intentional. Verify animation first, then verify an
+  // actual idle interval under a live change of motion preference.
+  const animating = await frames();
+  await expect.poll(frames).toBeGreaterThan(animating);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.waitForTimeout(450);
   const settled = await frames();
   await page.waitForTimeout(150);
   expect(await frames()).toBe(settled);

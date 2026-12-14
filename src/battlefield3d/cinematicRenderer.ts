@@ -1,3 +1,4 @@
+import { finish } from './terrain';
 import * as THREE from 'three';
 import {createBackend} from './backend';
 import {sitePoint} from './state';
@@ -30,7 +31,7 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
  const geo=<T extends THREE.BufferGeometry>(g:T)=>{geometries.add(g);return g;};
  const mat=(c:string)=>{const metallic=['#e4c060','#cbd9d8','#9bcdd4','#e4b352'].includes(c.toLowerCase());const m=new THREE.MeshStandardMaterial({color:c,roughness:metallic?.34:.78,metalness:metallic?.42:.06,flatShading:true});materials.add(m);return m;};
  const box=geo(new THREE.BoxGeometry(1,1,1)),cylinder=geo(new THREE.CylinderGeometry(.5,.5,1,6)),cone=geo(new THREE.ConeGeometry(.5,1,6)),head=geo(new THREE.IcosahedronGeometry(.5,0)),plane=geo(new THREE.PlaneGeometry(1,1));
- const soil=mat('#887552'),grass=mat('#73845c'),road=mat('#b49a70'),wood=mat('#604731'),river=mat('#537f87'),blue=mat('#477aa0'),red=mat('#9b4d43'),skin=mat('#d4c4a4'),dark=mat('#263232'),gold=mat('#e4c060'),silver=mat('#cbd9d8'),pale=mat('#9bcdd4'),amber=mat('#e4b352'),olive=mat('#626e48');
+ const soil=mat('#887552'),grass=mat('#73845c'),road=mat('#b49a70'),wood=mat('#604731'),river=mat('#368ea0'),blue=mat('#477aa0'),red=mat('#9b4d43'),skin=mat('#d4c4a4'),dark=mat('#263232'),gold=mat('#e4c060'),silver=mat('#cbd9d8'),pale=mat('#9bcdd4'),amber=mat('#e4b352'),olive=mat('#626e48');
  const shadowDisc=geo(new THREE.CircleGeometry(.5,20).rotateX(-Math.PI/2)),sideRing=geo(new THREE.RingGeometry(.32,.39,28).rotateX(-Math.PI/2));
  const shadowMaterial=new THREE.MeshLambertMaterial({color:'#10181a',transparent:true,opacity:.42,depthWrite:false});materials.add(shadowMaterial);
  const ownTrim=new THREE.MeshStandardMaterial({color:'#5fb3e0',emissive:'#1d5f86',roughness:.5}),enemyTrim=new THREE.MeshStandardMaterial({color:'#d36a52',emissive:'#7a2a1c',roughness:.5});materials.add(ownTrim);materials.add(enemyTrim);
@@ -83,6 +84,11 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
   moodFrom={sky:'#'+sky.getHexString(),fog:'#'+fog.color.getHexString(),fogNear:fog.near,fogFar:fog.far,sun:'#'+sun.color.getHexString(),sunIntensity:sun.intensity,rim:'#'+rim.color.getHexString(),hemi:hemi.intensity,tint:'#'+tint.getHexString()};
   moodTo=moodOf(next);moodStart=now;moodName=name;
  }
+ finish(grass,'meadow',textures,5);
+ finish(soil,'walnut',textures,3);
+ finish(road,'path',textures);
+ finish(river,'stream',textures);
+ const pine=mat('#255148'),slate=mat('#3b5554');
  // A layered terrain plinth and low ridgelines frame the recorded board without changing
  // its sites, elevations, bridge crossings, or movement geometry.
  mesh(box,soil,0,-.58,0,20,.3,22,terrain);mesh(box,soil,0,-.3,0,12,.5,13,terrain);mesh(box,grass,0,-.08,0,7,.12,9,terrain);
@@ -90,10 +96,15 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
   mesh(cone,soil,x,-.05,z,sx,h,sz,terrain);mesh(cone,grass,x,.12,z,sx*.88,h*.92,sz*.88,terrain);
  }
  // No chess grid or piece bases: an abstract encampment with two actual crossing roads.
+ for(const x of [-4.3,4.3]) for(let i=0;i<7;i++){
+   const z=-4.5+i*1.5, h=.7+(i*7%5)*.2;
+   mesh(cone,slate,x,-.1,z,1.1,h,1.4,terrain);
+   mesh(cone,pine,x,.45+h*.25,z,.82,h,1,terrain);
+ }
  mesh(box,river,0,.015,0,10,.055,.35,terrain);
  for(const x of [-1.5,1.5]){mesh(box,road,x,.01,0,.65,.045,8.6,terrain);mesh(box,wood,x,CINEMA_BRIDGE_TOP-.05,0,.8,.1,.62,terrain);for(const dx of [-.4,.4])mesh(box,wood,x+dx,CINEMA_BRIDGE_TOP+.06,0,.04,.2,.62,terrain);}
  for(const owner of [1,2] as const){const z=owner===1?4.1:-4.1,m=owner===1?blue:red;mesh(box,m,0,.55,z,2.1,1,.05,terrain);for(const x of [-1.1,1.1])mesh(cylinder,wood,x,.72,z,.045,1.5,.045,terrain);mesh(cone,m,0,.75,z+ (owner===1?.3:-.3),1.8,1.15,1.1,terrain);sign(owner===1?'自軍本陣':'敵軍本陣',0,1.65,z,1.8,terrain);}
- for(const x of [-5,5])for(let i=0;i<6;i++){const z=-5+i*2;mesh(cone,grass,x,.5,z,2,1.4+i%2,2.5,terrain);mesh(cylinder,wood,x*.7,.3,z,.09,.6,.09,terrain);mesh(cone,grass,x*.7,.9,z,.7,1.1,.7,terrain);}
+ for(const x of [-5,5])for(let i=0;i<6;i++){const z=-5+i*2;mesh(cone,grass,x,.5,z,2,1.4+i%2,2.5,terrain);mesh(cylinder,wood,x*.7,.3,z,.09,.6,.09,terrain);mesh(cone,pine,x*.7,.9,z,.7,1.1,.7,terrain);}
  const dustMaterial=new THREE.MeshBasicMaterial({color:'#deceb1',transparent:true,opacity:.55,depthWrite:false});materials.add(dustMaterial);
  const smokeGeo=geo(new THREE.IcosahedronGeometry(.18,0)),routeRing=geo(new THREE.RingGeometry(.29,.34,24));
  const routeMaterial=new THREE.MeshBasicMaterial({color:'#ffdc8c',depthWrite:false});materials.add(routeMaterial);

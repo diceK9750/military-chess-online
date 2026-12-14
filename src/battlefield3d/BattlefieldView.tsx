@@ -86,6 +86,7 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
     return () => cancelAnimationFrame(frame);
   }, [state.finished, endgame?.label, status]);
   const last = state.lastMove;
+  const battleText = state.battleOutcome && {ATTACKER:'攻撃側勝利',DEFENDER:'防御側勝利',MUTUAL:'相打ち'}[state.battleOutcome];
   const lastText = last ? `${last.actor === state.viewer ? '自軍' : 'CPU'} ${last.from} → ${last.to}${last.lane ? `（${last.lane}列）` : ''} ${last.type ? PIECES[last.type].label : '不明駒'}` : 'まだ着手はありません';
   // Tied to the zoomed camera, not to the selection, so clearing a selection cannot reflow (and refit) the stage.
   const overview=(replay||(camera==='selected'&&!state.finished))?<BattlefieldOverview state={state}/>:null;
@@ -104,7 +105,7 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
         const piece = state.pieces.find(p => p.position === site);
         return <span key={owner} className={own ? 'own-hq' : 'enemy-hq'}><strong>{own ? '自軍本陣' : '敵軍本陣'}</strong><small>{site} · {piece ? `${piece.owner === state.viewer ? '自軍' : '敵軍'} ${piece.unknown ? '不明駒' : PIECES[piece.type].label}` : '空き'}</small></span>;
       })}</div>
-      {!setup && !replay&&<p className="battlefield-last" aria-label="直前の手"><strong>{state.finished ? '最後の手' : '直前の手'}</strong><span>{lastText}</span><small>発 → 着{state.battleSite ? ' · 着地点で戦闘' : ''}</small></p>}
+      {!setup && !replay&&<p className="battlefield-last" aria-label="直前の手"><strong>{state.finished ? '最後の手' : '直前の手'}</strong><span>{lastText}</span>{battleText ? <b className="clash-report">{battleText}</b> : <small>発 → 着</small>}</p>}
       {stageOverlay}
       {state.cinematic?.ending&&<div className="cinema-summary" role="status" aria-label="戦史映画の結末"><small>終章 · 正式棋譜の結末</small><strong>{outcome==='victory'?'自軍の勝利':outcome==='defeat'?'CPUの勝利':'引き分け'}</strong><span>{state.cinematic.summary}</span><span>{lastText}</span></div>}
       {state.finished && endgame && outcome === 'victory' && <VictoryCelebration quality={quality} fresh={endgame?.fresh}/>}
@@ -123,7 +124,7 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
     {compact&&<div className="mobile-sheet-header"><strong>保存・参謀・設定</strong><button onClick={()=>{setDetailsOpen(false);moreButton.current?.focus();}}>詳細を閉じる</button></div>}
     <details className="battlefield-settings"><summary>戦場設定 · {quality === 'light' ? '軽量' : quality === 'high' ? '高品質' : '標準'}</summary><label>描画品質 <select aria-label="描画品質" disabled={busy} value={settings.quality} onChange={e=>setSettings(v=>({...v,quality:e.target.value as QualityChoice}))}><option value="auto">自動</option><option value="high">高品質</option><option value="standard">標準</option><option value="light">軽量</option></select></label><label><input aria-label="戦況レイヤー" type="checkbox" checked={settings.overlay} disabled={busy} onChange={e=>setSettings(v=>({...v,overlay:e.target.checked}))}/>戦況レイヤー</label><small>敵の接近位置・突破口・公開情報の経路。敵の攻撃範囲や勝率ではありません。</small>{settings.overlay&&<p role="status">自軍本陣付近の敵 {approachingEnemies(state).length}枚 · 選択駒の合法地点 {new Set(state.interaction.legalTargets).size}か所</p>}{settingError&&<p role="status">{settingError}</p>}</details>
     {(!replay||compact)&&caption}
-    <details className="battlefield-key"><summary>駒の見分け方</summary><p><span className="rank-key generals">⬡ 金＝将官・兜と外套</span><span className="rank-key colonels">● 銀＝佐官・肩章</span><span className="rank-key officers">■ 水色＝尉官・軽装と銃</span> · 各群の印は強い順に3・2・1。敵の不明駒は共通外見です。</p><PieceLegend/></details>
+    <details className="battlefield-key"><summary>駒の見分け方</summary><p><span className="rank-key generals">⬡ 金＝将官・飾緒</span><span className="rank-key colonels">● 銀＝佐官・礼装</span><span className="rank-key officers">■ 水色＝尉官・軽装</span> · 各群の印は強い順に3・2・1。敵の不明駒は共通外見です。</p><PieceLegend/></details>
     {(!compact||!primaryCommands)&&<div className="battlefield-viewport"><div className="battlefield-primary">{primaryControls}{overview}</div></div>}
     {commands}
     {compact&&<>{!replay&&<details className="mobile-rules"><summary>詳細ルール</summary><RuleReference side="left" placement={setup}/><RuleReference side="right" placement={setup}/></details>}{secondaryContent}</>}

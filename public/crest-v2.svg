@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 68">
+ <defs><linearGradient id="metal" x2="0" y2="1"><stop stop-color="#fff0bd"/><stop offset=".5" stop-color="#dbaa55"/><stop offset="1" stop-color="#f8df9e"/></linearGradient></defs>
+ <path d="M32 2 55 14 62 64H2L9 14Z" fill="#102c33" stroke="url(#metal)" stroke-width="3"/>
+ <g fill="url(#metal)"><path d="m32 13 4 10 11 .8-8.5 7 2.8 11L32 36l-9.3 5.8 2.8-11-8.5-7 11-.8Z"/>
+ <path id="wing" d="M10 35q3 12 20 16v5Q11 50 10 35m2 1q10 1 12 9-9-2-12-9M7 48l17 7q-11 4-17-7"/>
+ <use href="#wing" transform="translate(64) scale(-1 1)"/><path d="m32 47 4 5-4 6-4-6z"/></g>
+</svg>

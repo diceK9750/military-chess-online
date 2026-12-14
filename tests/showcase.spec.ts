@@ -14,8 +14,10 @@ import { sitePoint } from '../src/battlefield3d/state';
 import type { Site } from '../src/game/types';
 test.use({ launchOptions: { args: ['--use-angle=swiftshader','--enable-unsafe-swiftshader'] } });
 const entry = process.env.BATTLEFIELD_TEST_URL ?? '/';
-let game=startGame(defaultPlacement(1),defaultPlacement(2),1), defeat=createSavedMatch(game,'normal',9750);
-for(let i=0;i<1000&&!game.result;i++) {game=applyMove(game,chooseCpuMove(observeForCpu(game,game.turn!),'normal',9750+i)!);defeat=advanceSavedMatch(defeat,game);}
+// The current normal evaluator wins for P1 at seed 9750. Seed 4 produces a legal P2 victory.
+const defeatSeed=4;
+let game=startGame(defaultPlacement(1),defaultPlacement(2),1), defeat=createSavedMatch(game,'normal',defeatSeed);
+for(let i=0;i<1000&&!game.result;i++) {game=applyMove(game,chooseCpuMove(observeForCpu(game,game.turn!),'normal',defeatSeed+i)!);defeat=advanceSavedMatch(defeat,game);}
 if(game.result?.winner!==2)throw new Error('Expected official defeat fixture');
 let victory=defeat,beforeVictory=defeat;
 for(let seed=1;seed<=40;seed++) {

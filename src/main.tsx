@@ -7,5 +7,6 @@ import './save.css';
 import './mobile.css';
 import './rule-reference.css';
 import './battlefield3d/battlefield.css';
+import './diorama.css';
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

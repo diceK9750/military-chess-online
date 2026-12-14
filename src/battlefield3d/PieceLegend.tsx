@@ -1,8 +1,15 @@
 import {PIECE_TYPES} from '../game/pieces';
+import {Portrait} from '../ui/FieldGuide';
 import {PieceFace} from '../ui/PieceFace';
 import {identity} from './identity';
 import {officerLook} from './regalia';
-const hints={general:'三本の大兜・最長の外套',lieutenantGeneral:'双角兜・厚い肩装備',majorGeneral:'一本の兜飾り・短い外套',colonel:'背旗・三段の肩章',lieutenantColonel:'頭部飾り・二段の肩章',major:'平帽・一段の肩章',captain:'三つの帽章・長い銃剣',lieutenant:'二つの帽章・長銃',secondLieutenant:'一つの帽章・短銃',aircraft:'大きな翼・尾翼・プロペラ',tank:'履帯・砲塔・長い砲身',engineer:'黄帽・工具・背負い袋',cavalry:'馬の首と耳・騎手',spy:'黒いフード・細身の隠密姿勢',mine:'低い設置器・警告色・突起',flag:'大きな旗と旗手'} as const;
+const hints={
+  general:'たすきと金の飾緒',lieutenantGeneral:'厚い肩章・白手袋の指示',majorGeneral:'短い飾緒・胸元に手',
+  colonel:'高く掲げる剣',lieutenantColonel:'白い手袋で遠くを指す',major:'斜めの革帯と短い指示',
+  captain:'革の腰袋・前に構えた剣',lieutenant:'斜めの帯と腰の剣',secondLieutenant:'直立・胸の縦帯',
+  aircraft:'広い翼とプロペラ',tank:'低い車体と履帯',engineer:'工具とシャベル',cavalry:'馬と騎手',
+  spy:'笠と黒い覆面',mine:'円形の金属盤',flag:'紺地に金の房'
+} as const;
 const families = {
   3: {label:'将官', color:'金色', mark:'⬡'},
   2: {label:'佐官', color:'銀色', mark:'●'},
@@ -17,7 +24,7 @@ export function PieceLegend() {
       const {family, tier, accent} = officerLook(rank);
       const insignia = family ? families[family as keyof typeof families] : null;
       return <div className="piece-legend-entry" role="listitem" key={type}>
-        <strong><PieceFace type={type}/></strong>
+        <Portrait type={type}/><strong><PieceFace type={type}/></strong>
         {insignia && <span className={`piece-legend-insignia piece-legend-insignia--${accent}`} role="img" aria-label={`${insignia.label}・${insignia.color}の印${tier}個`}>
           <span className="piece-legend-marks" aria-hidden="true">{insignia.mark.repeat(tier)}</span>
           <span aria-hidden="true">{insignia.label}・印{tier}個</span>

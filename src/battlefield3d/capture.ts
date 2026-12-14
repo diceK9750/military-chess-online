@@ -4,8 +4,14 @@ export async function captureScene(image:HTMLCanvasElement,state:BattlefieldView
  const output=document.createElement('canvas');const width=Math.min(1600,image.width),height=Math.round(image.height*width/image.width);
  const footer=state.cinematic?150:112;
  output.width=width;output.height=height+footer;const ctx=output.getContext('2d');if(!ctx)throw new Error('画像保存を利用できません');
- ctx.fillStyle='#182d32';ctx.fillRect(0,0,width,height+footer);ctx.drawImage(image,0,0,width,height);
- ctx.fillStyle='#ffe5a0';ctx.font=`bold ${Math.max(18,Math.min(28,width/24))}px sans-serif`;ctx.fillText(title.slice(0,48),20,height+35,width-40);
+ ctx.fillStyle='#0c222e';ctx.fillRect(0,0,width,height+footer);ctx.drawImage(image,0,0,width,height);
+ // Printed frame and a brass rule separate the record from the captured scene.
+ ctx.fillStyle='#ccaa65';
+ ctx.fillRect(0,height,width,3);
+ ctx.fillRect(7,height+17,3,footer-30);
+ ctx.fillStyle='#193746';
+ ctx.fillRect(15,height+48,width-30,28);
+ ctx.fillStyle='#ffe5a0';ctx.font=`bold ${Math.max(18,Math.min(28,width/24))}px "Yu Mincho",serif`;ctx.fillText(title.slice(0,48),20,height+35,width-40);
  ctx.fillStyle='#f7efd8';ctx.font='18px sans-serif';
  const result=state.result?state.result.winner===state.viewer?'勝利':state.result.winner===null?'引き分け':'敗北':'対局中';
  ctx.fillText(`軍人将棋 · 第${state.moveCount}手 · ${result}`,20,height+68,width-40);
