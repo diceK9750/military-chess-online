@@ -66,7 +66,7 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
       }, forceWebGL, catalogue);
       if (cancelled) { created.dispose(); return; }
       renderer.current = created;
-      if (startingState !== current.current.state) created.update(current.current.state);
+      created.update(current.current.state);
       setStatus('ready');
       } catch { fail(); }
     }

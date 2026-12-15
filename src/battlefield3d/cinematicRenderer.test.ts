@@ -129,9 +129,24 @@ test('repeated seek/play cycles reuse route resources and release replaced insta
   const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
   const collect = () => rendered.scene!.traverse(o => { if (o instanceof THREE.Mesh) { geometries.add(o.geometry); for (const material of Array.isArray(o.material) ? o.material : [o.material]) materials.add(material); } });
   renderer!.update(next); frame(1500); collect(); renderer!.update(before); frame(1501); collect(); const counts = [geometries.size, materials.size];
+  const batches = new Set<THREE.InstancedMesh>();
+  const recordBatches = () => rendered.scene!.traverse(object => {
+    if (object instanceof THREE.InstancedMesh) batches.add(object);
+  });
+  recordBatches();
+  const originalCount = batches.size;
+  expect(originalCount).toBeGreaterThan(0);
   const dispose = vi.spyOn(THREE.InstancedMesh.prototype, 'dispose');
-  for (let i = 0; i < 16; i++) { renderer!.update(next); frame(now + 1500); collect(); frame(now + 1250); collect(); renderer!.update(before); frame(now + 1); collect(); }
-  expect([geometries.size, materials.size]).toEqual(counts); expect(dispose).toHaveBeenCalled(); expect(queue.size).toBe(0); expectSnapshot(before.pieces);
+  for (let i = 0; i < 16; i++) { renderer!.update(next); frame(now + 1500); collect(); frame(now + 1250); collect(); renderer!.update(before); frame(now + 1); collect(); recordBatches(); }
+  expect([geometries.size, materials.size]).toEqual(counts);
+  expect(queue.size).toBe(0);
+  expectSnapshot(before.pieces);
+  expect(batches.size).toBe(originalCount);
+  expect(dispose).not.toHaveBeenCalled();
+  // Stable batches survive seeks. Each GPU allocation is released at teardown.
+  renderer!.dispose();
+  expect(dispose).toHaveBeenCalled();
+  for (const batch of batches) expect(dispose.mock.instances.filter(x => x === batch)).toHaveLength(1);
 });
 test.each([320, 390, 1280])('initial unit nameplates stay inside the actual %s-pixel camera viewport', async viewportWidth => {
   width = viewportWidth;

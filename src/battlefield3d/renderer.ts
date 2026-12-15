@@ -867,7 +867,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     }); observer.observe(host);
     rebuild = () => update(state);
     update(initial); resize();
-    return { backend: backend.kind, update, reset, setCamera:preset=>setCamera(preset,true), dispose,
+    return { backend: backend.kind, update: next => { if (next !== state) update(next); }, reset, setCamera:preset=>setCamera(preset,true), dispose,
       capture:async()=>{if(disposed)throw new Error('戦場は閉じられています');if(backend.kind==='webgpu'&&renderer.renderAsync)await renderer.renderAsync(scene,camera);else renderer.render(scene,camera);const copy=document.createElement('canvas');copy.width=canvas.width;copy.height=canvas.height;const context=copy.getContext('2d');if(!context)throw new Error('画像を作成できません');context.drawImage(canvas,0,0);return copy;} };
   } catch (error) { dispose(); throw error; }
 }

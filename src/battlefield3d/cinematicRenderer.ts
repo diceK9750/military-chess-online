@@ -128,7 +128,7 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
    mesh(box,gold,post,.55,z,.47,.07,.07,terrain);
    mesh(box,gold,post,1.19,z,.23,.23,.07,terrain).rotation.z=Math.PI/4;
   }
-  sign(owner===1?'自軍本陣':'敵軍本陣',0,owner===1?1.25:1.12,z+side*.32,1.5,terrain);
+  sign(owner===1?'自軍本陣':'敵軍本陣',0,owner===1?1.25:1.12,z+side*.32,1.65,terrain);
  }
  for(const side of [-1,1])for(let i=0;i<6;i++){
   const z=-5+i*2, x=side*(4.7+.32*Math.sin(i*7));
