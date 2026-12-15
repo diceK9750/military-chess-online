@@ -54,7 +54,12 @@ test('retimed loops use only source cells, skip the observed seams and return ho
       expect(spriteFrame(sheet,elapsed)).toBe(cell);
       expect(spriteFrame(sheet,elapsed+ms-1)).toBe(cell);
       if(sheet==='lieutenant') expect([3,9]).not.toContain(cell);
-      if(sheet==='engineer') expect(cell).not.toBe(9);
+      if(sheet==='engineer') {
+        expect(cell).not.toBe(9);
+        expect([0,12,13,14,15]).toContain(cell);
+      }
+      if(sheet==='colonel') expect(cell).toBeLessThan(3);
+      expect(ms).toBeGreaterThan(100);
       elapsed+=ms;
     }
     expect(spriteFrame(sheet,elapsed)).toBe(0);

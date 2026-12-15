@@ -20,14 +20,13 @@ export function spriteSheet(piece: BattlefieldPiece): SpriteSheetKey {
 export function spriteUrl(sheet: SpriteSheetKey, base = import.meta.env.BASE_URL) {
   return `${base}sprites/anime-board-v1/${sheet}.webp`;
 }
-// Playback edits reference original atlas cells. Reverse the same poses on recovery
-// to avoid doubled gloves (engineer 9), collar seams and the abrupt return cut.
+// Use continuous runs of original cells. The colonel steadies his hand before the
+// composite breaks. The engineer checks his tool without crossing a doubled glove.
+// The lieutenant settles at centre between the two shallow glances.
 export const IDLE_EDITS: Partial<Record<SpriteSheetKey, readonly (readonly [number, number])[]>> = {
-  lieutenant: [[0,950],[1,150],[2,670],[1,160],[0,580],[11,150],[10,670],[11,160]],
-  engineer: [[0,800],[1,110],[2,260],[3,110],[4,140],[5,110],[6,390],[7,130],[8,240],[10,180],[11,300],
-    [10,180],[8,180],[7,130],[6,260],[5,110],[4,140],[3,110],[2,260],[1,110]],
-  colonel: [[0,900],[1,110],[2,350],[3,85],[4,85],[5,95],[6,150],[7,155],[8,230],[9,155],[10,145],
-    [11,130],[12,900],[11,140],[10,160],[9,165],[8,230],[7,160],[6,150],[5,95],[4,85],[3,85],[2,300],[1,120]],
+  lieutenant: [[0,1250],[1,235],[2,580],[1,240],[0,960],[11,230],[10,520],[11,245]],
+  engineer: [[0,1120],[15,210],[14,165],[13,180],[12,520],[13,250],[14,230],[15,210]],
+  colonel: [[0,1430],[1,230],[2,710],[1,275]],
 };
 const timelines = new Map<SpriteSheetKey, {ends:number[]; cells:number[]; duration:number}>();
 function timeline(sheet: SpriteSheetKey) {
@@ -35,7 +34,10 @@ function timeline(sheet: SpriteSheetKey) {
   if (previous) return previous;
   const cells:number[] = [], ends:number[] = [];
   let duration = 0;
-  const sequence = IDLE_EDITS[sheet] ?? SPRITE_SHEETS[sheet].durations.map((ms,index)=>[index,ms] as const);
+  const sequence = IDLE_EDITS[sheet] ?? SPRITE_SHEETS[sheet].durations.map((ms,index) =>
+    // Keep short in-betweens visible for at least one standard-quality tick.
+    // Preserve the approved nod and the uniform hidden-piece cycle.
+    [index, sheet === 'general' || sheet === 'unknown' ? ms : Math.max(96, ms)] as const);
   for (const [index,ms] of sequence) { cells.push(index); duration += ms; ends.push(duration); }
   const value = {ends,cells,duration};
   timelines.set(sheet, value);

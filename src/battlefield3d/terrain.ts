@@ -5,13 +5,14 @@ import * as THREE from 'three';
 export function finish(surface: THREE.MeshStandardMaterial, kind: 'meadow'|'stream'|'walnut'|'path'|'felt',
   textures: Set<THREE.Texture>, repeats = 1) {
   const size=128;
+  const wavy = kind === 'stream' || kind === 'walnut';
   const pixels=new Uint8Array(size*size*4);
   let seed=9750;
   for(let y=0;y<size;y++) for(let x=0;x<size;x++) {
     seed=(Math.imul(1664525,seed)+1013904223)>>>0;
     const grain=seed/4294967296;
     const u=x/size*Math.PI*2, v=y/size*Math.PI*2;
-    const ripple=Math.sin(11*v+2*Math.cos(2*u)+Math.sin(3*v+u));
+    const ripple=wavy ? Math.sin(11*v+2*Math.cos(2*u)+Math.sin(3*v+u)) : 0;
     const edge=Math.min(x,y,size-1-x,size-1-y);
     let tone=223+grain*24;
     if(kind==='stream') tone=210+32*ripple+14*grain+((y%16)<2?12:0);
@@ -61,14 +62,19 @@ export function chartBackground(textures:Set<THREE.Texture>) {
     ctx.moveTo(0,i);ctx.lineTo(1024,i);
   }
   ctx.stroke();
+  // Reuse directions along the contour lines instead of reevaluating six
+  // trigonometric functions for every point on every contour.
+  const compass = Array.from({length:181}, (_,n) => {
+    const a=n*Math.PI/90;
+    return {a, x:Math.cos(a), y:Math.sin(a)*.87, wave:.03*Math.cos(a*15)};
+  });
   for(const [x,y] of [[52,185],[925,655],[10,798],[1000,-60]]) {
     for(let r=10;r<340;r+=13) {
       ctx.strokeStyle=r%5===0?'#d5d5a52c':'#c0dabc19';
       ctx.beginPath();
-      for(let n=0;n<=180;n++) {
-        const a=n*Math.PI/90;
-        const d=r*(1+.12*Math.sin(a*3+x)+.05*Math.cos(a*8+r*.014)+.03*Math.cos(a*15));
-        ctx.lineTo(x+Math.cos(a)*d,y+Math.sin(a)*d*.87);
+      for(const point of compass) {
+        const d=r*(1+.12*Math.sin(point.a*3+x)+.05*Math.cos(point.a*8+r*.014)+point.wave);
+        ctx.lineTo(x+point.x*d,y+point.y*d);
       }
       ctx.stroke();
     }

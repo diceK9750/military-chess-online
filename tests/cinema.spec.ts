@@ -16,7 +16,7 @@ for(let i=0;i<1000&&!game.result;i++){game=applyMove(game,chooseCpuMove(observeF
 const story=chronicleStory(chronicleFrames(game,match.initialPlacements)),battle=game.events.find(e=>e.kind==='MOVE'&&e.battle)!;
 if(battle.kind!=='MOVE')throw Error('No official battle');
 for(const [width,height] of [[1920,1080],[1440,900],[1280,720],[430,932],[390,844]])test(`cinematic squads, quality, chapters and PNG ${width}x${height}`,async({page},info)=>{
- test.setTimeout(60000); // Three quality rebuilds, all chapters and two PNG exports.
+ test.setTimeout(width === 1920 && info.project.use.isMobile ? 120000 : 60000); // High DPR captures exceed 14 MP. Three quality rebuilds, all chapters and two PNG exports.
  await page.setViewportSize({width,height});await page.addInitScript(({key,value})=>{localStorage.setItem(key,value);Object.defineProperty(navigator,'share',{value:undefined,configurable:true});Object.defineProperty(navigator,'gpu',{value:undefined,configurable:true});},{key:MATCH_STORAGE_KEY,value:JSON.stringify(match)});
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(entry);await page.getByRole('button',{name:/続きから/}).click();
  const before=await page.evaluate(key=>localStorage.getItem(key),MATCH_STORAGE_KEY);

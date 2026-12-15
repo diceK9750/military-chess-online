@@ -10,6 +10,8 @@ import {PieceLegend} from './PieceLegend';
 import {CompactPiecePicker} from './CompactPiecePicker';
 import {useMobileScreen} from './viewport';
 import {RuleReference} from '../ui/RuleReference';
+import { SPRITE_SHEETS, type SpriteSheetKey } from './spriteSheets';
+import { spriteUrl } from './sprites';
 import {DEFAULT_PLAY_CAMERA} from './camera';
 
 export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart, onPieceDrop, onAnimationChange, onReplayComplete, onUnavailable, endgame, commands, primaryControls, caption,primaryCommands,secondaryContent,compactMode=true,stageOverlay,stageHeading,playback }: { stageOverlay?:ReactNode; stageHeading?:ReactNode; playback?:ReactNode; compactMode?:boolean; state: BattlefieldViewState; commands?: ReactNode; primaryControls?:ReactNode; caption?: ReactNode; primaryCommands?:(open:()=>void)=>ReactNode; secondaryContent?:ReactNode; onUnavailable?(): void; endgame?: { fresh?: boolean; label: string; reason: string; onNew?(): void; onReplay?(): void; onSave?(): void } } & BattlefieldHandlers) {
@@ -52,7 +54,8 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
       try {
       const { createBattlefield } = current.current.state.phase==='replay' ? await import('./cinematicRenderer') : await import('./renderer');
       if (cancelled) return;
-      const created = await createBattlefield(host.current!, current.current.state, fail, {
+      const startingState = current.current.state;
+      const created = await createBattlefield(host.current!, startingState, fail, {
         onSiteSelect: site => current.current.onSiteSelect(site),
         onLaneSelect: lane => current.current.onLaneSelect(lane),
         onReplayComplete:moveCount=>current.current.onReplayComplete?.(moveCount),
@@ -60,15 +63,27 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
         onDragStart: site => current.current.onDragStart?.(site),
         onPieceDrop: (from, to, lane) => current.current.onPieceDrop?.(from, to, lane),
         onAnimationChange: active => { setBusy(active); current.current.onAnimationChange?.(active); },
-      }, forceWebGL);
+      }, forceWebGL, catalogue);
       if (cancelled) { created.dispose(); return; }
       renderer.current = created;
-      created.update(current.current.state);
+      if (startingState !== current.current.state) created.update(current.current.state);
       setStatus('ready');
       } catch { fail(); }
     }
+    // Board artwork decodes in parallel with Three and device setup. The public
+    // catalogue never depends on a hidden deployment. The replay reuses HTTP cache.
+    const catalogue = new Map<SpriteSheetKey, HTMLImageElement>();
     void load();
-    return () => { cancelled = true; renderer.current?.dispose(); renderer.current = null; };
+    if (current.current.state.phase !== 'replay') {
+      for (const sheet of Object.keys(SPRITE_SHEETS) as SpriteSheetKey[]) {
+        const image = new Image();
+        image.crossOrigin = 'anonymous';
+        image.src = spriteUrl(sheet);
+        catalogue.set(sheet, image);
+        void image.decode?.().catch(() => { /* The renderer owns the model fallback. */ });
+      }
+    }
+    return () => { catalogue.clear(); cancelled = true; renderer.current?.dispose(); renderer.current = null; };
   }, []);
   useEffect(() => {
     try { renderer.current?.update(renderState); }
@@ -81,10 +96,17 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
   const selected = state.pieces.find(piece => piece.position === interaction.selectedSite);
   const name = selected && !selected.unknown ? PIECES[selected.type].label : null;
   useEffect(() => {
-    if (!state.finished || !endgame) return;
-    const frame=requestAnimationFrame(() => resultPanel.current?.scrollIntoView?.({ block: 'center', behavior: 'instant' }));
+    if (!state.finished || (!endgame && !replay) || compact) return;
+    // A tall results card or a theater can inherit scroll from the preceding screen.
+    // Reframe once at entry, never again while scrubbing through the record.
+    const frame = requestAnimationFrame(() => {
+      const stage = host.current;
+      if (!stage) return;
+      const focus = stage.clientHeight <= window.innerHeight ? stage : resultPanel.current;
+      focus?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+    });
     return () => cancelAnimationFrame(frame);
-  }, [state.finished, endgame?.label, status]);
+  }, [state.finished, endgame?.label, status, replay, compact]);
   const last = state.lastMove;
   const battleText = state.battleOutcome && {ATTACKER:'攻撃側勝利',DEFENDER:'防御側勝利',MUTUAL:'相打ち'}[state.battleOutcome];
   const lastText = last ? `${last.actor === state.viewer ? '自軍' : 'CPU'} ${last.from} → ${last.to}${last.lane ? `（${last.lane}列）` : ''} ${last.type ? PIECES[last.type].label : '不明駒'}` : 'まだ着手はありません';

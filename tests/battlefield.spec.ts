@@ -102,7 +102,7 @@ async function move3d(page: Page, touch: boolean) {
 }
 for (const [width, height] of [[1920,1080], [1440,900], [1280,720], [430,932], [390,844]]) {
   test('persistent interactive battlefield ' + width + 'x' + height, async ({ page, isMobile }, info) => {
-    test.setTimeout(60000); // Setup edits, four moves, remounts and adviser assertions share a software GPU.
+    test.setTimeout(width === 1920 && isMobile ? 120000 : 60000); // High DPR captures exceed 14 MP. Setup edits, four moves, remounts and adviser assertions share a software GPU.
     const errors: string[] = [], requests: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });

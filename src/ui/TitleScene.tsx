@@ -1,6 +1,6 @@
-import general from '../../sprite-previews/all-idle-v4/frames/general/01.png';
-import cavalry from '../../sprite-previews/all-idle-v4/frames/cavalry/01.png';
-import standard from '../../sprite-previews/all-idle-v4/frames/flag/01.png';
+import general from './muster/general.webp';
+import cavalry from './muster/cavalry.webp';
+import standard from './muster/flag.webp';
 
 /** A fixed cast from the public catalogue. Never bind these to a saved deployment. */
 export function TitleScene() {

@@ -11,6 +11,29 @@ const entry=process.env.BATTLEFIELD_TEST_URL ?? '/';
 const initial = defaultPlacement(2);
 const swapped = initial.map(p=>({...p,type:p.type==='general'?'spy' as const:p.type==='spy'?'general' as const:p.type}));
 
+test('the short title keeps both help routes in view and defers the atlas until play', async ({page}) => {
+  await page.setViewportSize({width:320,height:568});
+  const sheetRequests:string[] = [];
+  page.on('request', request => {
+    if (request.url().includes('anime-board-v1/')) sheetRequests.push(request.url());
+  });
+  await page.goto(entry);
+  await page.locator('.title-scene img').evaluateAll(images =>
+    Promise.all(images.map(image => (image as HTMLImageElement).decode())));
+  for (const name of ['コンピューターと対戦', '遊び方', '駒図鑑']) {
+    await expect(page.getByRole('button',{name:new RegExp(name)})).toBeInViewport({ratio:1});
+  }
+  expect(sheetRequests).toEqual([]);
+  await page.setViewportSize({width:844,height:390});
+  await page.getByRole('button',{name:/コンピューターと対戦/}).click();
+  await page.getByRole('button',{name:/^かんたん/}).click();
+  const canvas=page.locator('canvas[data-camera-pose]').first();
+  await expect(canvas).toHaveAttribute('data-label-density','phone');
+  await expect(canvas).toBeInViewport({ratio:1});
+  await expect.poll(()=>new Set(sheetRequests).size).toBe(17);
+  expect(sheetRequests).toHaveLength(17);
+});
+
 test('the public guide can be operated by keyboard and respects reduced motion',async({page})=>{
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.goto(entry);

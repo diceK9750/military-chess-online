@@ -28,7 +28,8 @@ export function Portrait({type, animate = false}: { type: PieceType; animate?: b
     const start = performance.now();
     function sync() {
       window.clearInterval(timer);
-      if (motion?.matches || document.hidden) { setFrame(0); return; }
+      setFrame(0);
+      if (motion?.matches || document.hidden) return;
       timer = window.setInterval(() => setFrame(spriteFrame(sheet,performance.now()-start)), IDLE_TICK_MS);
     }
     sync();

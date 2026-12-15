@@ -12,7 +12,8 @@ import {CINEMA_BRIDGE_TOP,cinemaGroundHeight,cinemaPose,cinemaManualPose,cinemaR
 
 import {squadFormation} from './squad';
 import {cinemaTiming} from './cinemaPresentation';
-import {frameUv,spriteFrame,spritePhase,spriteSheet,spriteUrl} from './sprites';
+import { CharacterPlanes, RenderPool, setCell } from './renderPool';
+import {spriteFrame,spritePhase,spriteSheet,spriteUrl} from './sprites';
 import {SPRITE_SHEETS,type SpriteSheetKey} from './spriteSheets';
 import {tvFlyoverPose,tvLingerPose,tvMood,tvMovePose,type TvMood} from './tvDirector';
 /** Opening crane length; only runs while the chronicle's title card is on air. */
@@ -35,7 +36,11 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
  const shadowDisc=geo(new THREE.CircleGeometry(.5,20).rotateX(-Math.PI/2)),sideRing=geo(new THREE.RingGeometry(.32,.39,28).rotateX(-Math.PI/2));
  const shadowMaterial=new THREE.MeshLambertMaterial({color:'#10181a',transparent:true,opacity:.42,depthWrite:false});materials.add(shadowMaterial);
  const ownTrim=new THREE.MeshStandardMaterial({color:'#5fb3e0',emissive:'#1d5f86',roughness:.5}),enemyTrim=new THREE.MeshStandardMaterial({color:'#d36a52',emissive:'#7a2a1c',roughness:.5});materials.add(ownTrim);materials.add(enemyTrim);
- function mesh(g:THREE.BufferGeometry,m:THREE.Material,x:number,y:number,z:number,sx:number,sy:number,sz:number,parent:THREE.Object3D){const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);parent.add(o);return o;}
+ // The route outlives the moving actors when a shot settles.
+ const castPool = new RenderPool(), shotPool = new RenderPool();
+ function mesh(g:THREE.BufferGeometry,m:THREE.Material,x:number,y:number,z:number,sx:number,sy:number,sz:number,parent:THREE.Object3D){
+  const o=parent===terrain?new THREE.Mesh(g,m):(parent===routes||parent===effects?shotPool:castPool).take(g,m);
+  o.position.set(x,y,z);o.scale.set(sx,sy,sz);parent.add(o);return o;}
  const textCache=new Map<string,THREE.MeshBasicMaterial>(),labels:THREE.Object3D[]=[];
  function text(value:string,tone='plain'){const key=tone+value;if(textCache.has(key))return textCache.get(key)!;const c=document.createElement('canvas');c.width=Math.max(144,value.length*56+32);c.height=96;const x=c.getContext('2d')!;x.fillStyle=tone==='general'?'#e4c060':tone==='colonel'?'#cbd9d8':'#162e34e8';x.fillRect(0,0,c.width,96);x.fillStyle=tone==='plain'?'#fff1c7':'#192f33';x.font='bold 56px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(value,c.width/2,50,c.width-20);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;textures.add(t);const m=new THREE.MeshBasicMaterial({map:t,transparent:true,depthTest:false,depthWrite:false});materials.add(m);textCache.set(key,m);return m;}
  function sign(value:string,x:number,y:number,z:number,width:number,parent:THREE.Object3D){const label=text(value),o=mesh(plane,label,x,y,z,width,width*96/(label.map!.image as HTMLCanvasElement).width,1,parent);o.renderOrder=10;labels.push(o);return o;}
@@ -43,13 +48,9 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
  const SPRITE_SIZE=1.2;
  type Actor={mesh:THREE.Mesh;sheet:SpriteSheetKey;phase:number;index:number};
  let actors:Actor[]=[],spritesEnabled=true;
- const frameGeometries=new Map<string,THREE.PlaneGeometry>(),sheetMaterials=new Map<SpriteSheetKey,THREE.MeshBasicMaterial>(),loadedSheets=new Set<SpriteSheetKey>(),textureLoader=new THREE.TextureLoader();
+ const planes = new CharacterPlanes(SPRITE_SIZE, geometries);
+ const sheetMaterials=new Map<SpriteSheetKey,THREE.MeshBasicMaterial>(),loadedSheets=new Set<SpriteSheetKey>(),textureLoader=new THREE.TextureLoader();
  const billboard=new THREE.Quaternion(),parentTurn=new THREE.Quaternion(),billboardEuler=new THREE.Euler(0,0,0,'YXZ'),viewOffset=new THREE.Vector3();
- function frameGeometry(sheet:SpriteSheetKey,index:number){
-  const id=`${sheet}/${index}`,cached=frameGeometries.get(id);if(cached)return cached;
-  const [u0,v0,u1,v1]=frameUv(sheet,index),plane=geo(new THREE.PlaneGeometry(SPRITE_SIZE,SPRITE_SIZE));plane.translate(0,SPRITE_SIZE*(SPRITE_SHEETS[sheet].foot-.5),0);
-  const uv=plane.getAttribute('uv') as THREE.BufferAttribute;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)?u1:u0,uv.getY(i)?v1:v0);uv.needsUpdate=true;frameGeometries.set(id,plane);return plane;
- }
  function sheetMaterial(sheet:SpriteSheetKey){
   const cached=sheetMaterials.get(sheet);if(cached)return cached;
   const texture=textureLoader.load(spriteUrl(sheet),()=>{loadedSheets.add(sheet);requestDraw();},undefined,()=>{
@@ -59,7 +60,7 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
   texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;textures.add(texture);
   const m=new THREE.MeshBasicMaterial({map:texture,transparent:true,alphaTest:.08,side:THREE.DoubleSide,color:moodNow.tint});materials.add(m);sheetMaterials.set(sheet,m);return m;
  }
- function tickSprites(now:number){for(const actor of actors){if(!loadedSheets.has(actor.sheet))continue;const index=spriteFrame(actor.sheet,now+actor.phase);if(index!==actor.index){actor.index=index;actor.mesh.geometry=frameGeometry(actor.sheet,index);}}}
+ function tickSprites(now:number){for(const actor of actors){if(!loadedSheets.has(actor.sheet))continue;const index=spriteFrame(actor.sheet,now+actor.phase);if(index!==actor.index){actor.index=index;setCell(actor.mesh.geometry,actor.sheet,index);}}}
  function orientActors(){
   if(!actors.length)return;viewOffset.copy(camera.position).sub(target);
   const yaw=Math.atan2(viewOffset.x,viewOffset.z),pitch=Math.atan2(viewOffset.y,Math.hypot(viewOffset.x,viewOffset.z));
@@ -88,12 +89,22 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
  finish(soil,'walnut',textures,3);
  finish(road,'path',textures);
  finish(river,'stream',textures);
- const pine=mat('#255148'),slate=mat('#3b5554');
+ const pine=mat('#255148'),slate=mat('#3b5554'),moss=mat('#4e644b');
+ moss.map=grass.map;
+ const lacquer=mat('#3e3026'),verge=mat('#b4975f');
+ // Keep the tabletop outside the playfield dark, so the landscape reads as a relief map.
+ const table=mat('#344549');
+ table.map=soil.map;
  // A layered terrain plinth and low ridgelines frame the recorded board without changing
  // its sites, elevations, bridge crossings, or movement geometry.
- mesh(box,soil,0,-.58,0,20,.3,22,terrain);mesh(box,soil,0,-.3,0,12,.5,13,terrain);mesh(box,grass,0,-.08,0,7,.12,9,terrain);
- for(const [x,z,sx,sz,h] of [[-7,-5,3.6,5,1.8],[7,-4,3.8,5,2.1],[-7,4,3.4,5,1.7],[7,5,3.7,5,2]] as const){
-  mesh(cone,soil,x,-.05,z,sx,h,sz,terrain);mesh(cone,grass,x,.12,z,sx*.88,h*.92,sz*.88,terrain);
+ mesh(box,table,0,-.58,0,26,.3,27,terrain);
+ mesh(box,lacquer,0,-.3,0,12,.5,13,terrain);
+ mesh(box,moss,0,-.11,0,11.65,.16,12.65,terrain);
+ mesh(box,grass,0,-.065,0,7,.12,9,terrain);
+ for (const side of [-1,1]) {
+  mesh(box,verge,5.9*side,-.036,0,.06,.05,12.8,terrain);
+  mesh(box,verge,0,-.036,6.4*side,11.85,.05,.06,terrain);
+  mesh(box,wood,0,.002,.23*side,11.6,.035,.08,terrain);
  }
  // No chess grid or piece bases: an abstract encampment with two actual crossing roads.
  for(const x of [-4.3,4.3]) for(let i=0;i<7;i++){
@@ -101,22 +112,61 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
    mesh(cone,slate,x,-.1,z,1.1,h,1.4,terrain);
    mesh(cone,pine,x,.45+h*.25,z,.82,h,1,terrain);
  }
- mesh(box,river,0,.015,0,10,.055,.35,terrain);
+ mesh(box,river,0,.015,0,11.65,.055,.4,terrain);
  for(const x of [-1.5,1.5]){mesh(box,road,x,.01,0,.65,.045,8.6,terrain);mesh(box,wood,x,CINEMA_BRIDGE_TOP-.05,0,.8,.1,.62,terrain);for(const dx of [-.4,.4])mesh(box,wood,x+dx,CINEMA_BRIDGE_TOP+.06,0,.04,.2,.62,terrain);}
- for(const owner of [1,2] as const){const z=owner===1?4.1:-4.1,m=owner===1?blue:red;mesh(box,m,0,.55,z,2.1,1,.05,terrain);for(const x of [-1.1,1.1])mesh(cylinder,wood,x,.72,z,.045,1.5,.045,terrain);mesh(cone,m,0,.75,z+ (owner===1?.3:-.3),1.8,1.15,1.1,terrain);sign(owner===1?'自軍本陣':'敵軍本陣',0,1.65,z,1.8,terrain);}
- for(const x of [-5,5])for(let i=0;i<6;i++){const z=-5+i*2;mesh(cone,grass,x,.5,z,2,1.4+i%2,2.5,terrain);mesh(cylinder,wood,x*.7,.3,z,.09,.6,.09,terrain);mesh(cone,pine,x*.7,.9,z,.7,1.1,.7,terrain);}
+ for (const owner of [1,2] as const) {
+  const side=owner===1?1:-1, z=side*4.35,cloth=owner===1?blue:red;
+  mesh(box,cloth,0,.42,z,2.1,.84,.065,terrain);
+  mesh(box,gold,0,.86,z,2.18,.04,.09,terrain);
+  mesh(cone,cloth,0,.76,z+side*.4,1.8,1.15,1.1,terrain);
+  for(const x of [-1.1,1.1]){
+   mesh(cylinder,wood,x,.64,z,.05,1.3,.05,terrain);
+   mesh(head,gold,x,1.32,z,.14,.18,.14,terrain);
+   const post=x*2.8;
+   mesh(cylinder,wood,post,.9,z,.055,1.8,.055,terrain);
+   mesh(box,cloth,post,1.05,z,.46,1.16,.055,terrain);
+   mesh(box,gold,post,.55,z,.47,.07,.07,terrain);
+   mesh(box,gold,post,1.19,z,.23,.23,.07,terrain).rotation.z=Math.PI/4;
+  }
+  sign(owner===1?'自軍本陣':'敵軍本陣',0,owner===1?1.25:1.12,z+side*.32,1.5,terrain);
+ }
+ for(const side of [-1,1])for(let i=0;i<6;i++){
+  const z=-5+i*2, x=side*(4.7+.32*Math.sin(i*7));
+  mesh(cone,moss,x,.3,z,2,1.1+i%2,2.5,terrain);
+  mesh(cylinder,wood,x*.79,.3,z,.09,.6,.09,terrain);
+  mesh(cone,pine,x*.79,.67,z,.76,1.15,.76,terrain);
+  mesh(cone,pine,x*.79,1.05,z,.54,.8,.54,terrain);
+ }
  const dustMaterial=new THREE.MeshBasicMaterial({color:'#deceb1',transparent:true,opacity:.55,depthWrite:false});materials.add(dustMaterial);
  const smokeGeo=geo(new THREE.IcosahedronGeometry(.18,0)),routeRing=geo(new THREE.RingGeometry(.29,.34,24));
  const routeMaterial=new THREE.MeshBasicMaterial({color:'#ffdc8c',depthWrite:false});materials.add(routeMaterial);
  const tracerMaterial=new THREE.MeshBasicMaterial({color:'#fff2bb',depthWrite:false});materials.add(tracerMaterial);
  const burstMaterial=new THREE.MeshBasicMaterial({color:'#ffe7a8',transparent:true,opacity:.8,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide});materials.add(burstMaterial);
  const routeRibbonGeometry=geo(new THREE.BufferGeometry()),routeRibbonMesh=new THREE.Mesh(routeRibbonGeometry,routeMaterial);
+ // Fixed-capacity vertex and index buffers for the route, including bends through HQ.
+ const ribbonPoints=128;
+ const vertices=new THREE.BufferAttribute(new Float32Array(ribbonPoints*6),3).setUsage(THREE.DynamicDrawUsage);
+ const triangles:number[]=[];
+ for(let i=0;i<ribbonPoints-1;i++){const a=i*2,b=a+2;triangles.push(a,b,a+1,a+1,b,b+1);}
+ routeRibbonGeometry.setAttribute('position',vertices);
+ routeRibbonGeometry.setIndex(triangles);
+ routeRibbonMesh.frustumCulled=false;
  function drawRouteRibbon(path:ReturnType<typeof cinemaRoute>){
   const samples:{x:number;y:number;z:number}[]=[];
   for(let i=1;i<path.length;i++){const from=path[i-1],to=path[i],dx=to.x-from.x,dz=to.z-from.z,steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)*10));for(let step=i===1?0:1;step<=steps;step++){const t=step/steps,x=from.x+dx*t,z=from.z+dz*t;samples.push({x,y:cinemaGroundHeight(x,z)+.035,z});}}
-  const positions:number[]=[],indices:number[]=[],half=.0275;
-  samples.forEach((point,i)=>{const previous=samples[Math.max(0,i-1)],next=samples[Math.min(samples.length-1,i+1)],dx=next.x-previous.x,dz=next.z-previous.z,length=Math.hypot(dx,dz)||1,nx=-dz/length*half,nz=dx/length*half;positions.push(point.x+nx,point.y,point.z+nz,point.x-nx,point.y,point.z-nz);if(i<samples.length-1){const a=i*2,b=a+2;indices.push(a,b,a+1,a+1,b,b+1);}});
-  routeRibbonGeometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));routeRibbonGeometry.setIndex(indices);routeRibbonGeometry.computeVertexNormals();routeRibbonGeometry.computeBoundingSphere();routes.add(routeRibbonMesh);
+  const half=.0275;
+  if(samples.length<2)return;
+  const count=Math.min(samples.length,ribbonPoints);
+  for(let i=0;i<count;i++){
+   const k=Math.round(i*(samples.length-1)/(count-1)),point=samples[k];
+   const previous=samples[Math.max(0,k-1)],next=samples[Math.min(samples.length-1,k+1)];
+   const dx=next.x-previous.x,dz=next.z-previous.z,length=Math.hypot(dx,dz)||1,nx=-dz/length*half,nz=dx/length*half;
+   vertices.setXYZ(i*2,point.x+nx,point.y,point.z+nz);
+   vertices.setXYZ(i*2+1,point.x-nx,point.y,point.z-nz);
+  }
+  vertices.needsUpdate=true;
+  routeRibbonGeometry.setDrawRange(0,Math.max(0,count-1)*6);
+  routes.add(routeRibbonMesh);
  }
  let state=initial,disposed=false,raf=0,lastSize='',frameNumber=0,animation:((now:number)=>boolean)|undefined,started=0,paused:number|null=null,hiddenAt:number|null=document.visibilityState==='hidden'?performance.now():null,routeMotion:THREE.Object3D[]=[],preset:CameraPreset='full',reportedPreset:CameraPreset='full',manualUntil=-Infinity,manualCamera=false,populated=false;
  let activeTiming:ReturnType<typeof cinemaTiming>|undefined,actionPose:CinemaPose,overviewPose:CinemaPose,shotStart:CinemaPose,shotProgress=1,settled=true;
@@ -149,8 +199,10 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
    // Soft contact shadow + side ring (blue own / red CPU) + one billboarded character from the public type's atlas.
    const wide=!piece.unknown&&(piece.type==='tank'||piece.type==='aircraft');mesh(shadowDisc,shadowMaterial,0,.012,0,wide?.95:.66,1,.46,g);
    mesh(sideRing,piece.owner===1?ownTrim:enemyTrim,0,.02,0,1,1,1,g);
-   const sheet=spriteSheet(piece),sprite=mesh(frameGeometry(sheet,0),sheetMaterial(sheet),0,0,0,1,1,1,g);
-   sprite.name='historical-character';sprite.renderOrder=2;actors.push({mesh:sprite,sheet,phase:spritePhase(piece,piece.owner),index:0});
+   const sheet=spriteSheet(piece),phase=spritePhase(piece,piece.owner);
+   const index=reduced.matches?0:spriteFrame(sheet,performance.now()+phase);
+   const sprite=mesh(planes.take(sheet,index),sheetMaterial(sheet),0,0,0,1,1,1,g);
+   sprite.name='historical-character';sprite.renderOrder=2;actors.push({mesh:sprite,sheet,phase,index});
    top=SPRITE_SIZE*(SPRITE_SHEETS[sheet].foot-SPRITE_SHEETS[sheet].top)+.22;
   }else{
     const uniform=piece.owner===1?blue:red,style=identity(piece),type=piece.unknown?'unknown':piece.type;
@@ -178,13 +230,30 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
   return g;
  }
  /** Static squads share geometry/material draw calls. Moving actors remain separate groups. */
- const batches:THREE.InstancedMesh[]=[];
+ const batches = new Map<string, THREE.InstancedMesh>();
  function batchStatic(groups:readonly THREE.Group[]){
   const collected=new Map<THREE.BufferGeometry,Map<THREE.Material,THREE.Mesh[]>>();scene.updateMatrixWorld(true);
   for(const group of groups)group.traverse(o=>{if(!(o instanceof THREE.Mesh)||Array.isArray(o.material)||(!(o.material instanceof THREE.MeshLambertMaterial)&&!(o.material instanceof THREE.MeshStandardMaterial)))return;let byMaterial=collected.get(o.geometry);if(!byMaterial){byMaterial=new Map();collected.set(o.geometry,byMaterial);}const list=byMaterial.get(o.material)??[];list.push(o);byMaterial.set(o.material,list);});
-  for(const [geometry,byMaterial] of collected)for(const [material,meshes] of byMaterial){const batch=new THREE.InstancedMesh(geometry,material,meshes.length);meshes.forEach((o,i)=>{batch.setMatrixAt(i,o.matrixWorld);o.removeFromParent();});batch.instanceMatrix.needsUpdate=true;batch.computeBoundingSphere();units.add(batch);batches.push(batch);}
+  for(const [geometry,byMaterial] of collected)for(const [material,meshes] of byMaterial){
+   const key=geometry.id+'/'+material.uuid;
+   let batch=batches.get(key);
+   if(!batch||batch.instanceMatrix.count<meshes.length){
+    batch?.dispose();
+    batch=new THREE.InstancedMesh(geometry,material,Math.max(46,meshes.length));
+    batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    batches.set(key,batch);
+   }
+   batch.count=meshes.length;
+   for(const [index,object] of meshes.entries()){
+    batch.setMatrixAt(index,object.matrixWorld);
+    object.removeFromParent();
+   }
+   batch.instanceMatrix.needsUpdate=true;
+   batch.computeBoundingSphere();
+   units.add(batch);
+  }
  }
- function clearUnits(){actors=[];batches.forEach(b=>b.dispose());batches.length=0;for(let i=labels.length-1;i>=2;i--){let parent:THREE.Object3D|null=labels[i];while(parent&&parent!==units)parent=parent.parent;if(parent===units)labels.splice(i,1);}units.clear();}
+ function clearUnits(){actors=[];for(let i=labels.length-1;i>=2;i--){let parent:THREE.Object3D|null=labels[i];while(parent&&parent!==units)parent=parent.parent;if(parent===units)labels.splice(i,1);}units.clear();castPool.reset();planes.reset();}
  function populateUnits(pieces:readonly BattlefieldPiece[],focus?:string){clearUnits();const groups=pieces.map(p=>unit(p,units,p.position===focus));batchStatic(groups);canvas.dataset.renderedSquads=String(groups.length);canvas.dataset.followers=spritesEnabled?'0':String(qualityProfile(state.quality??'standard').followers);canvas.dataset.characters=spritesEnabled?'anime-board-v1':'models';}
  function update(next:BattlefieldViewState){
   if(disposed)return;if(next.phase!=='replay'||!next.finished||!next.result||!next.cinematic||next.pieces.some(p=>p.unknown))throw new Error('未終局の映画は禁止されています');
@@ -198,7 +267,7 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
    else if(!previous.cinematic?.playing&&next.cinematic.playing&&paused!==null){started+=now-paused;paused=null;requestDraw();}
    return;
   }
-  completedMove=-1;populated=true;animation=undefined;activeTiming=undefined;paused=null;settled=true;shotProgress=1;effects.clear();clearUnits();routes.clear();routeMotion=[];labels.length=2;delete canvas.dataset.battleEffect;delete canvas.dataset.battlePhase;delete canvas.dataset.marching;
+  completedMove=-1;populated=true;animation=undefined;activeTiming=undefined;paused=null;settled=true;shotProgress=1;effects.clear();clearUnits();routes.clear();shotPool.reset();routeMotion=[];labels.length=2;delete canvas.dataset.battleEffect;delete canvas.dataset.battlePhase;delete canvas.dataset.marching;
   const last=next.lastMove,sequential=hadFrame&&next.moveCount===previous.moveCount+1&&last&&!reduced.matches,mover=sequential?previous.pieces.find(p=>p.position===last.from):undefined,defender=sequential?previous.pieces.find(p=>p.position===last.to):undefined;
   const outcome=next.battleOutcome,battle=!!sequential&&next.battleSite===last?.to&&!!outcome;
   const staticGroups:THREE.Group[]=[];

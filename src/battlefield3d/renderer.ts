@@ -15,7 +15,8 @@ import { qualityProfile } from './settings';
 import { approachingEnemies, snapTarget } from './assistance';
 import { addOfficerRegalia, officerLook } from './regalia';
 import { SELECTED_PIECE_SCALE, selectionMarker } from './selectionPresentation';
-import { IDLE_TICK_MS, frameUv, spriteFrame, spritePhase, spriteSheet, spriteUrl, travelPose, travelProfile } from './sprites';
+import { CharacterPlanes, RenderPool, setCell } from './renderPool';
+import { IDLE_TICK_MS, spriteFrame, spritePhase, spriteSheet, spriteUrl, travelPose, travelProfile } from './sprites';
 import { SPRITE_SHEETS, type SpriteSheetKey } from './spriteSheets';
 
 export interface BattlefieldRenderer {
@@ -28,7 +29,8 @@ export interface BattlefieldRenderer {
 }
 
 /** Render-only adapter: no GameState, IDs, legal moves, CPU, or persistence. */
-export async function createBattlefield(host: HTMLElement, initial: BattlefieldViewState, onFailure: () => void, handlers: BattlefieldHandlers, forceWebGL = false): Promise<BattlefieldRenderer> {
+export async function createBattlefield(host: HTMLElement, initial: BattlefieldViewState, onFailure: () => void, handlers: BattlefieldHandlers, forceWebGL = false,
+  catalogue?: ReadonlyMap<SpriteSheetKey, HTMLImageElement>): Promise<BattlefieldRenderer> {
   const backend = await createBackend(onFailure, forceWebGL);
   const { canvas, engine: renderer } = backend;
   canvas.dataset.backend = backend.kind;
@@ -96,7 +98,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   const FLAT_SCALE = .82, FLAT_LIFT = .05, FLAT_Y = .29, FLAT_PLAQUE_DROP = .35, FLAT_PLAQUE_DROP_PHONE = .28, FLAT_LABEL_SCALE = .74;
   const PHONE_LABEL_WIDTH = 600, PHONE_LABEL_SCALE_X = 1.2, PHONE_LABEL_SCALE_Y = 1.5, TAG_FLAT_OFFSET = .32;
   const PLAQUE_HEIGHT = .29, PLAQUE_WIDTH = .8, PLAQUE_WIDTH_MARK = .38, PLAQUE_WIDTH_ENEMY = .56, PLAQUE_FONT = 80, PLAQUE_BITMAP_H = 96;
-  function isPhoneLabels() { return host.clientWidth <= PHONE_LABEL_WIDTH; }
+  function isPhoneLabels() { return host.clientWidth <= PHONE_LABEL_WIDTH || host.clientHeight <= 410; }
   function plaqueWidthFor(text: string, unknown: boolean) { return !unknown ? PLAQUE_WIDTH : text === '?' ? PLAQUE_WIDTH_MARK : PLAQUE_WIDTH_ENEMY; }
   const plaqueFaces = new Map<number, THREE.PlaneGeometry>();
   function plaqueFace(width: number) {
@@ -107,7 +109,10 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   const actors: Actor[] = [];
   const sheetMaterials = new Map<SpriteSheetKey, THREE.MeshBasicMaterial>();
   const loadedSheets = new Set<SpriteSheetKey>();
-  const frameGeometries = new Map<string, THREE.PlaneGeometry>();
+  const planes = new CharacterPlanes(SPRITE_SIZE, geometries);
+  const fxGroup = new THREE.Group();
+  const positionMeshes = new RenderPool();
+  let populating = false;
   const textureLoader = new THREE.TextureLoader();
   const idleStart = performance.now();
   let idleTimer = 0;
@@ -121,7 +126,10 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     const value = new THREE.MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.08, flatShading: true }); materials.add(value); return value;
   }
   function mesh(shape: THREE.BufferGeometry, surface: THREE.Material, x: number, y: number, z: number, group: THREE.Object3D = scene) {
-    const object = new THREE.Mesh(shape, surface); object.position.set(x, y, z); group.add(object); return object;
+    const object = populating && group !== fxGroup ? positionMeshes.take(shape, surface) : new THREE.Mesh(shape, surface);
+    object.position.set(x, y, z);
+    group.add(object);
+    return object;
   }
   function label(text: string, ink: string, background: string, wide = false, front = false, planeWidth = PLAQUE_WIDTH, rank = 0) {
     const key = `${text}/${ink}/${background}/${wide}/${front}/${planeWidth}/${rank}`;
@@ -140,8 +148,8 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
       const {family,tier} = officerLook(rank);
       ctx.fillStyle = ['','#278fba','#728196','#ac6913'][family];
       for(let i=0;i<tier;i++) {
-        const y=bh/2-8+22*(i-(tier-1)/2);
-        for (const x of [15,bw-32]) ctx.fillRect(x,y,17,16);
+        const y=bh/2-8+24*(i-(tier-1)/2);
+        for (const x of [13,bw-35]) ctx.fillRect(x,y,22,16);
       }
       ctx.fillStyle=ink;
     }
@@ -157,21 +165,27 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     if (front) texture.minFilter = THREE.LinearFilter;
     const surface = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, depthTest: false, depthWrite: !front, transparent: front }); materials.add(surface); labelCache.set(key, surface); return surface;
   }
-  function frameGeometry(sheet: SpriteSheetKey, index: number) {
-    const id = `${sheet}/${index}`, cached = frameGeometries.get(id); if (cached) return cached;
-    const [u0, v0, u1, v1] = frameUv(sheet, index), foot = SPRITE_SHEETS[sheet].foot;
-    // Anchored at the pedestal's bottom edge so every frame of a type stands on the same spot.
-    const plane = geometry(new THREE.PlaneGeometry(SPRITE_SIZE, SPRITE_SIZE)); plane.translate(0, SPRITE_SIZE * (foot - .5), 0);
-    const uv = plane.getAttribute('uv') as THREE.BufferAttribute;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) ? u1 : u0, uv.getY(i) ? v1 : v0);
-    uv.needsUpdate = true; frameGeometries.set(id, plane); return plane;
-  }
   function sheetMaterial(sheet: SpriteSheetKey) {
     const cached = sheetMaterials.get(sheet); if (cached) return cached;
-    const texture = textureLoader.load(spriteUrl(sheet), () => { loadedSheets.add(sheet); requestDraw(); scheduleIdle(); }, undefined, () => {
+    const image = catalogue?.get(sheet);
+    const loaded = () => { loadedSheets.add(sheet); requestDraw(); scheduleIdle(); };
+    const failed = () => {
       // Missing art falls back to the original 3D pieces rather than empty pedestals.
       if (disposed || !spritesEnabled) return; spritesEnabled = false; rebuild?.();
-    });
+    };
+    // If the catalogue is already decoded we can draw the actual characters on
+    // the first frame, avoiding a complete pipeline rebuild on texture arrival.
+    const texture = image ? new THREE.Texture() : textureLoader.load(spriteUrl(sheet), loaded, undefined, failed);
+    if (image) {
+      const ready = () => { if (!disposed) { texture.image = image; texture.needsUpdate = true; loaded(); } };
+      if (image.complete) {
+        if (image.naturalWidth) ready();
+        else queueMicrotask(failed);
+      } else {
+        image.addEventListener('load', ready, { once: true });
+        image.addEventListener('error', failed, { once: true });
+      }
+    }
     texture.colorSpace = THREE.SRGBColorSpace; texture.generateMipmaps = true; texture.anisotropy = 4; textures.add(texture);
     const surface = new THREE.MeshBasicMaterial({ map: texture, transparent: true, alphaTest: .08, side: THREE.DoubleSide });
     materials.add(surface); sheetMaterials.set(sheet, surface); return surface;
@@ -182,7 +196,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     for (const actor of actors) {
       if (!loadedSheets.has(actor.sheet) || actor.mesh.userData.inFlight) continue;
       const index = spriteFrame(actor.sheet, elapsed + actor.phase);
-      if (index !== actor.index) { actor.index = index; actor.mesh.geometry = frameGeometry(actor.sheet, index); changed = true; }
+      if (index !== actor.index) { actor.index = index; setCell(actor.mesh.geometry, actor.sheet, index); changed = true; }
     }
     if (changed) requestDraw();
   }
@@ -193,6 +207,12 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   function visibility() {
     clearTimeout(idleTimer); idleTimer = 0;
     if (document.hidden) { cancelAnimationFrame(frame); frame=0; return; }
+    if (reducedMotion.matches) {
+      for (const actor of actors) {
+        actor.index = 0;
+        setCell(actor.mesh.geometry, actor.sheet, 0);
+      }
+    }
     if (!reducedMotion.matches) { tickIdle(); scheduleIdle(); }
     requestDraw();
   }
@@ -250,7 +270,10 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
             // One shared distance, so own, selected and enemy glyphs are the same size on a given viewport.
             const scale = plaqueDistance * (label.userData.labelScale ?? 1);
             let sx = scale, sy = scale;
-            if (isPhoneLabels()) { sx *= PHONE_LABEL_SCALE_X; sy *= PHONE_LABEL_SCALE_Y; }
+            if (isPhoneLabels()) {
+              sx *= PHONE_LABEL_SCALE_X;
+              sy *= host.clientHeight <= 410 && cameraPreset === 'top' ? 1.68 : PHONE_LABEL_SCALE_Y;
+            }
             const parentScale = label.parent && label.parent.scale.x !== 0 ? label.parent.scale.x : 1;
             label.scale.set(sx / parentScale, sy / parentScale, scale / parentScale);
           } else {
@@ -431,6 +454,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     if (disposed) return; disposed = true;
     cancelAnimationFrame(frame); cancelAnimationFrame(resizeFrame); observer?.disconnect();
     clearTimeout(idleTimer); idleTimer = 0; document.removeEventListener('visibilitychange', visibility); reducedMotion.removeEventListener?.('change',visibility); actors.length = 0;
+    positionMeshes.reset();
     canvas.removeEventListener('webglcontextlost', lost);
     canvas.removeEventListener('pointerdown', down, true); canvas.removeEventListener('pointermove', movePointer);
     canvas.removeEventListener('pointerup', up, true); canvas.removeEventListener('pointercancel', cancelPointer, true);
@@ -519,7 +543,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     function addActor(piece: BattlefieldPiece, x: number, z: number, group: THREE.Object3D) {
       const sheet = spriteSheet(piece), phase = spritePhase(piece, state.viewer);
       const index = !reducedMotion.matches && loadedSheets.has(sheet) ? spriteFrame(sheet, performance.now() - idleStart + phase) : 0;
-      const sprite = mesh(frameGeometry(sheet, index), sheetMaterial(sheet), x, SPRITE_BASE, z, group);
+      const sprite = mesh(planes.take(sheet, index), sheetMaterial(sheet), x, SPRITE_BASE, z, group);
       sprite.userData = { site: piece.position, actorSheet: sheet }; sprite.renderOrder = 2;
       const actor: Actor = { mesh: sprite, sheet, phase, index, home: new THREE.Vector3(x, SPRITE_BASE, z) }; actors.push(actor); return actor;
     }
@@ -559,7 +583,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     const wideRing = geometry(new THREE.TorusGeometry(0.7, 0.035, 4, 24));
     const pathShape = geometry(new THREE.BoxGeometry(0.12, 0.04, 6));
     const scan = new THREE.MeshBasicMaterial({color:'#bce8ef',transparent:true,opacity:.6}); materials.add(scan);
-    const fxGroup=new THREE.Group();scene.add(fxGroup);
+    scene.add(fxGroup);
     const inkFx=new THREE.MeshBasicMaterial({color:'#252521',transparent:true,opacity:.8});materials.add(inkFx);
     const lightFx=new THREE.MeshBasicMaterial({color:'#e9bf64',transparent:true,opacity:.85});materials.add(lightFx);
     const splatter=geometry(new THREE.BoxGeometry(.22,.04,.1));
@@ -574,6 +598,9 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
       const movingPiece = transition ? previous.pieces.find(piece => piece.position === transition.from) : undefined;
       animateFrame = undefined;hover.clear();hovered=null;delete canvas.dataset.hoverSite;
       state = next; units.clear(); overlays.clear(); billboards.length = 0; actors.length = 0;
+      positionMeshes.reset();
+      planes.reset();
+      populating = true;
       winningLight.intensity=next.freshVictory?16:0;
       if(next.freshVictory&&next.lastMove){const p=sitePoint(next.lastMove.to);winningLight.position.set(p.x,7,p.z+2);winningLight.target.position.set(p.x,.2,p.z);}else delete canvas.dataset.ceremony;
       canvas.dataset.characters=spritesEnabled?'anime-board-v1':'models';
@@ -823,6 +850,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
         delete canvas.dataset.lastMove;
       }
       canvas.dataset.sprites = spritesEnabled ? 'anime-board-v1' : 'off';
+      populating = false;
       requestDraw(); scheduleIdle();
     }
     canvas.setAttribute('aria-label', '操作可能な三次元戦場'); canvas.setAttribute('role', 'img');
