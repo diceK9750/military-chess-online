@@ -8,7 +8,7 @@ import type { BattlefieldHandlers, BattlefieldViewState } from './state';
 import { scenario } from '../dev/fixtures';
 import { LocalGame } from '../ui/LocalGame';
 import { CpuSetup } from '../ui/CpuSetup';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import type { GameState } from '../game/types';
 
 const mock = vi.hoisted(() => ({ create: vi.fn(), reset: vi.fn(), dispose: vi.fn(), update: vi.fn() }));
@@ -46,6 +46,25 @@ test('receives safe live updates without creating a second renderer', async () =
   expect(latest().quality).toMatch(/light|standard|high/);
   expect(mock.create).toHaveBeenCalledTimes(1);
 });
+test('locks a CPU reply before the new turn can be painted or receive input', async () => {
+  const busy = vi.fn();
+  const beforePaint = vi.fn();
+  const initial = state();
+  function Frame({ position }: { position: BattlefieldViewState }) {
+    useLayoutEffect(() => {
+      if (position !== initial) beforePaint(latest().moveCount, busy.mock.lastCall?.[0]);
+    }, [position]);
+    return <BattlefieldView state={position} {...handlers} onAnimationChange={busy} />;
+  }
+  const view = render(<Frame position={initial} />);
+  await waitFor(() => expect(mock.update).toHaveBeenCalled());
+  mock.update.mockImplementationOnce(() => input().onAnimationChange?.(true));
+  view.rerender(<Frame position={{...initial, moveCount: initial.moveCount + 1, playerTurn: 1}} />);
+  expect(beforePaint).toHaveBeenCalledWith(initial.moveCount + 1, true);
+  act(() => input().onAnimationChange?.(false));
+  expect(busy).toHaveBeenLastCalledWith(false);
+});
+
 test('unsupported rendering and context loss preserve the surrounding game', async () => {
   mock.create.mockImplementationOnce(() => { throw new Error('No WebGL'); });
   const view = render(<BattlefieldView state={state()} {...handlers} />);

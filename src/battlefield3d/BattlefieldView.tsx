@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useBoardFocus } from './useBoardFocus';
 import { readPace, PACE_KEY, type Duel, type Pace } from './duel';
 import { PIECES } from '../game/pieces';
@@ -93,7 +93,9 @@ export function BattlefieldView({ notebook, bookTrigger, state, onSiteSelect, on
     }
     return () => { catalogue.clear(); cancelled = true; renderer.current?.dispose(); renderer.current = null; };
   }, []);
-  useEffect(() => {
+  // Apply the next position and its input lock before the browser can paint
+  // a human turn between the CPU committing its reply and starting its motion.
+  useLayoutEffect(() => {
     try { renderer.current?.update(renderState); }
     catch { renderer.current?.dispose(); renderer.current = null; setContact(null); setBusy(false); setStatus('error'); current.current.onAnimationChange?.(false); current.current.onUnavailable?.(); }
   }, [renderState]);
