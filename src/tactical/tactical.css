@@ -126,3 +126,10 @@
 }
 .panel-failure button {flex:none}
 .panel-loading {pointer-events:none;text-align:center;justify-content:center;background:#153945;color:#fff4dc}
+/* Paint behind fractional device-pixel edges, including during scroll compositing.
+   The background alone extends past the viewport. Hit areas stay in the safe area. */
+@media (max-width:600px), (max-height:800px) {
+  .app-shell:has(.mobile-battlefield)::before {left:-2px;right:-2px}
+  .mobile-battlefield .battlefield-stage {outline:1px solid #24383d; outline-offset:-1px}
+  .mobile-battlefield .mobile-lanes button {white-space:nowrap;padding-inline:2px}
+}
