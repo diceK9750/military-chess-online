@@ -6,6 +6,7 @@ export type BattlefieldPiece = { readonly owner: Player; readonly position: Site
   { readonly unknown: true } | { readonly unknown: false; readonly type: PieceType }
 );
 export interface BattlefieldViewState {
+  readonly marks?: readonly import('../tactical/notebook').Badge[];
   readonly battlePace?: import('./duel').Pace;
   readonly battleOutcome?: Outcome;
   readonly analysis?: BattlefieldAnalysis;

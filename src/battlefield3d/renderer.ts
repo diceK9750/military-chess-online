@@ -510,6 +510,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
       const tag=mesh(bridgeSign,label(crossing.from[0]+' 突破口','#32281d','#ffe3a2',true),x,.26,0);tag.rotation.x=-Math.PI/2;
     }
     const face = geometry(new THREE.PlaneGeometry(0.8, 0.29));
+    const orderTag = geometry(new THREE.PlaneGeometry(.33,.33));
     const geometryTag = geometry(new THREE.PlaneGeometry(.45,.19));
     const focusTag = geometry(new THREE.PlaneGeometry(.72,.25));
     const body = geometry(new THREE.CylinderGeometry(.13, .19, .27, 6));
@@ -843,6 +844,14 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
       canvas.dataset.pendingSite=interaction.pendingSite??'';
       canvas.dataset.legalTargets=[...new Set(interaction.legalTargets)].join('/');
       canvas.dataset.selectedPieceScale=interaction.selectedSite?String(SELECTED_PIECE_SCALE):'1';
+      if (!state.phase && !state.finished) for (const {site,symbol} of state.marks ?? []) {
+        const p=sitePoint(site);
+        const hand=symbol==='★'||symbol==='筆';
+        const paint=hand ? '#825100' : symbol==='危' ? '#a71f19' : symbol==='警' ? '#274370' : '#136452';
+        const tag=mesh(orderTag,label(symbol,'#fff9e7',paint,true,true,PLAQUE_HEIGHT),p.x+(hand?-.29:.29),.59,p.z-.22,overlays);
+        tag.userData={site, labelScale:isPhoneLabels()?1.22:1}; tag.renderOrder=9;
+        billboards.push(tag);
+      }
       if(state.overlay){
         for(const site of approachingEnemies(state)){
           const p=sitePoint(site),mark=mesh(wideRing,pendingMaterial,p.x,.19,p.z,overlays);mark.rotation.x=-Math.PI/2;

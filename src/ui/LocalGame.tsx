@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { BattlefieldView } from '../battlefield3d/BattlefieldView';
 import { toBattlefieldView } from '../battlefield3d/state';
 import { playCpuTurn } from '../cpu/turn';
@@ -17,6 +17,9 @@ import { Chronicle } from './Chronicle';
 import { CommandDeck } from './CommandDeck';
 import { playCue, playVictory } from './sound';
 import {useMobileScreen} from '../battlefield3d/viewport';
+
+import { useNotebook } from '../tactical/useNotebook';
+const Notebook = lazy(()=>import('../tactical/FieldJournal'));
 
 const reasons: Record<EndReason, string> = { HQ_CAPTURE: '敵司令部を占領', CAPTURERS_ELIMINATED: '片側の占領可能駒が全滅', BOTH_CAPTURERS_ELIMINATED: '双方の占領可能駒が全滅', NO_LEGAL_MOVES_BOTH: '双方に合法手なし', FIFTY_NONCOMBAT_MOVES: '戦闘なし50手' };
 function reasonText(result: Result, mode: 'debug' | 'cpu'): string {
@@ -53,8 +56,8 @@ function battleDisclosures(events: readonly GameEvent[], initialPieces: readonly
   return lines;
 }
 
-export function LocalGame({ initial, onChange, mode = 'debug', difficulty = 'easy', cpuSeed = 0, initialPlacements, onNewGame, onSave, onTitle, recordedAt }: {
-  initial: GameState; onChange?(game: GameState): void; mode?: 'debug' | 'cpu'; difficulty?: Difficulty; cpuSeed?: number;
+export function LocalGame({ notebookId, initial, onChange, mode = 'debug', difficulty = 'easy', cpuSeed = 0, initialPlacements, onNewGame, onSave, onTitle, recordedAt }: {
+  notebookId?: string; initial: GameState; onChange?(game: GameState): void; mode?: 'debug' | 'cpu'; difficulty?: Difficulty; cpuSeed?: number;
   initialPlacements?: { readonly p1: readonly Piece[]; readonly p2: readonly Piece[] }; onNewGame?(): void; onSave?(): void; onTitle?(): void; recordedAt?: string;
 }) {
   const [game, setGame] = useState(initial);
@@ -78,6 +81,7 @@ export function LocalGame({ initial, onChange, mode = 'debug', difficulty = 'eas
   const animationBusy = useRef(false);
   const [perspective, setPerspective] = useState<Player>(1);
   const publicView = useMemo(()=>tacticalView(game,mode==='cpu'?1:perspective,initialPlacements?.[mode==='cpu'||perspective===1?'p1':'p2']),[game,mode,perspective,initialPlacements]);
+  const journal=useNotebook(notebookId,publicView);
   const hypotheses = useMemo(()=>intelligence?inferEnemies(publicView):[],[publicView,intelligence]);
   const [selected, setSelected] = useState<Site | null>(null);
   const [pending, setPending] = useState<Move[]>([]);
@@ -194,6 +198,8 @@ export function LocalGame({ initial, onChange, mode = 'debug', difficulty = 'eas
     laneCandidates: pending.flatMap(move => move.lane ? [move.lane] : []), selectedLane: lane,
     interactionEnabled: !cpuThinking && !game.result,
   }, mode==='cpu'&&intelligence&&!game.result ? {routes:recommendations(publicView).map(r=>r.move),hypotheses:hypotheses.map(h=>({position:h.position,count:h.candidates.length})),focusSite:analysisSite} : undefined, initialPlacements ? [...initialPlacements.p1, ...initialPlacements.p2] : []), [game, mode, perspective, selected, pending, lane, cpuThinking, intelligence, publicView, hypotheses, analysisSite, initialPlacements]);
+  const field=useMemo(()=>mode==='cpu' && !game.result && journal.marks.length ?
+    {...battlefieldState,marks:journal.marks}:battlefieldState,[battlefieldState,mode,game.result,journal.marks]);
   const resultLabel = game.result ? game.result.winner ? mode === 'cpu' ? game.result.winner === 1 ? 'あなたの勝利' : 'あなたの敗北' : `P${game.result.winner}の勝利` : '引き分け' : null;
   const primaryControls = pending.length > 0 ? <div className="confirm" aria-label="着手確認">
       <h3 ref={confirmRef} tabIndex={-1}>この手を実行しますか？</h3><p><strong>{selectedPiece ? PIECES[selectedPiece.type].label : '駒'}</strong>を <strong>{pending[0].from}</strong> から <strong>{pending[0].to}</strong> へ動かします。</p>
@@ -203,8 +209,15 @@ export function LocalGame({ initial, onChange, mode = 'debug', difficulty = 'eas
       {chosen && <p className="muted">移動先をもう一度押しても確定できます。</p>}
       <div className="actions"><button className="secondary" disabled={animating || cpuThinking} onClick={() => { setPending([]); setLane(undefined); gameHeadingRef.current?.focus(); }}>選び直す</button><button className="secondary" disabled={animating || cpuThinking} onClick={cancel}>選択を解除</button><button className="primary" disabled={!chosen || animating || cpuThinking} onClick={execute}>確定して実行</button></div>
     </div> : !game.result && <div className="move-prompt"><p className="notice" role="status">{cpuThinking ? cpuFailed ? 'コンピューターの着手が停止しています。再試行してください。' : 'コンピューターが考えています。' : notice || (selectedPiece ? `${PIECES[selectedPiece.type].label}（${selected}）を選択中。金枠の移動先を選んでください。` : '自分の駒を選ぶと、移動できる地点を金枠で表示します。')}</p>{selected && !cpuThinking && <button className="secondary" disabled={animating || cpuThinking} onClick={cancel}>選択を解除</button>}</div>;
-  const commands = <CommandDeck><div className="actions command-utilities">{onSave && <button onClick={onSave}>対局を保存</button>}{onTitle && <button onClick={onTitle}>タイトルへ</button>}<button onClick={() => {const menu=document.querySelector<HTMLDetailsElement>('.audio-menu');if(menu)menu.open=true;document.getElementById('audio-controls')?.scrollIntoView({block:'nearest'});}}>音の設定</button></div>
-    {mode==='cpu'&&<Intelligence view={publicView} enabled={intelligence} hypotheses={hypotheses} focus={analysisSite} onFocus={setAnalysisSite} onToggle={()=>{playCue('analysis');setIntelligence(value=>{const next=!value;try{localStorage.setItem(INTELLIGENCE_KEY,String(next));}catch{/* Optional preference only. */}return next;});}} />}
+  const openBook=(at:Site|null)=>journal.setSite(journal.suggest(at));
+  const notebookButton = mode==='cpu' && initialPlacements && <button className="book-trigger" aria-haspopup="dialog"
+    aria-label={game.result?'推理の答え合わせ':'作戦帳'} disabled={animating || cpuThinking}
+    onClick={()=>openBook(pending[0]?.to??analysisSite)}>
+    <span aria-hidden="true">✧ </span>{game.result?'答え合わせ':'作戦帳'}{journal.props.warning && ' !'}
+  </button>;
+  const commands = <CommandDeck><div className="actions command-utilities">{fallback && notebookButton}{onSave && <button onClick={onSave}>対局を保存</button>}{onTitle && <button onClick={onTitle}>タイトルへ</button>}<button onClick={() => {const menu=document.querySelector<HTMLDetailsElement>('.audio-menu');if(menu)menu.open=true;document.getElementById('audio-controls')?.scrollIntoView({block:'nearest'});}}>音の設定</button></div>
+    {mode==='cpu'&&<Intelligence view={publicView} enabled={intelligence} hypotheses={hypotheses} focus={analysisSite}
+      memo={game.result ? undefined : journal.summary} inspect={game.result || animating || cpuThinking || !initialPlacements ? undefined : openBook} onFocus={setAnalysisSite} onToggle={()=>{playCue('analysis');setIntelligence(value=>{const next=!value;try{localStorage.setItem(INTELLIGENCE_KEY,String(next));}catch{/* Optional preference only. */}return next;});}} />}
     {mode==='cpu'&&guide&&!game.result&&<small className="first-guide">自軍→金枠→再タップ、または駒をドラッグ。視点はボタンで切り替え。</small>}
 <div className="play-main">
     <div className="toolbar">{mode === 'debug' && <label>盤面の向き <select aria-label="盤面の向き" value={perspective} onChange={event => setPerspective(Number(event.target.value) as Player)}><option value="1">P1を下側</option><option value="2">P2を下側</option></select></label>}<span className="muted">戦闘なし {game.noncombatCount} / 50手</span></div>
@@ -224,10 +237,14 @@ export function LocalGame({ initial, onChange, mode = 'debug', difficulty = 'eas
     {game.result && mode === 'cpu' && initialPlacements && <details className="postgame"><summary>終局後の全駒・初期配置・戦闘を確認</summary><p>この対局は終了したため、両軍の情報を表示します。</p>{([1, 2] as const).map(side => <div key={side}><h3>{side === 1 ? 'あなた' : 'コンピューター'}の初期配置</h3><ul>{initialPlacements[side === 1 ? 'p1' : 'p2'].map(piece => <li key={piece.id}>{piece.position}：{PIECES[piece.type].label}</li>)}</ul></div>)}<h3>戦闘の双方の駒種類</h3><ol>{battleDisclosures(game.events, [...initialPlacements.p1, ...initialPlacements.p2]).map((line, index) => <li key={index}>{line}</li>)}</ol><p>全着手は上の対局履歴で確認できます。</p></details>}
   </>;
   if(game.result&&replaying&&initialPlacements)return <Chronicle onSave={onSave} onTitle={onTitle} recordedAt={recordedAt} game={game} initial={initialPlacements} onClose={()=>{replayFocusReturn.current=true;setReplaying(false);}}/>;
+  const notebook = journal.site && initialPlacements && <Suspense fallback={<span role="status">作戦帳を開いています…</span>}>
+    <Notebook {...journal.props} initial={journal.site} close={()=>journal.setSite(null)}
+      answers={game.result ? new Map(initialPlacements.p2.flatMap(p=>p.position ? [[p.position,p.type] as const] : [])) : undefined}/>
+  </Suspense>;
   return <section className="game-screen">
     <div className="section-heading"><div><p className="eyebrow">02 / {mode === 'cpu' ? '対CPU戦' : '開発用対局'}</p><h2 ref={gameHeadingRef} tabIndex={-1}>{game.result ? '対局終了' : cpuThinking ? 'CPUの手番' : mode === 'cpu' ? 'あなたの手番' : `P${game.turn}の手番`}</h2></div><span className="badge">{game.moveCount}手</span></div>
     <div className="triple-layout play-layout"><RuleReference side="left" /><div className={"game-surfaces" + (fallback ? " has-fallback" : "")}>
-<BattlefieldView compactMode={mode==='cpu'} secondaryContent={historyContent} primaryCommands={()=><>{cpuFailed&&<button onClick={retryCpu} aria-label="コンピューターの着手を再試行">CPU再試行</button>}{!game.result&&<>{pending.length>0&&<button disabled={animating||cpuThinking} onClick={()=>{setPending([]);setLane(undefined);}}>選び直す</button>}<button aria-label="選択を解除" disabled={!selected||animating||cpuThinking} onClick={cancel}>解除</button><button className="primary" aria-label="確定して実行" disabled={!chosen||animating||cpuThinking} onClick={execute}>確定</button></>}</>} commands={commands} primaryControls={!fallback ? primaryControls : undefined} state={battlefieldState} endgame={game.result ? { fresh: !openedFinished.current&&!celebrated, label: resultLabel!, reason: reasonText(game.result, mode), onNew: mode === 'cpu' ? onNewGame : undefined, onReplay: mode === 'cpu' && initialPlacements ? () => {setCelebrated(true);setReplaying(true);} : undefined, onSave } : undefined} onDragStart={dragStart} onPieceDrop={drop} onSiteSelect={site => { if(intelligence&&publicView.pieces.some(p=>!p.known&&p.position===site))setAnalysisSite(site); battlefieldInput.current = true; select(site); }} onLaneSelect={column => { if (!animationBusy.current && !cpuThinking && !game.result && pending.some(move => move.lane === column)) setLane(column); }} onUnavailable={() => setFallback(true)} onAnimationChange={active => { animationBusy.current = active; setAnimating(active); }} />
+<BattlefieldView notebook={notebook} bookTrigger={!fallback && notebookButton} compactMode={mode==='cpu'} secondaryContent={historyContent} primaryCommands={()=><>{cpuFailed&&<button onClick={retryCpu} aria-label="コンピューターの着手を再試行">CPU再試行</button>}{!game.result&&<>{pending.length>0&&<button disabled={animating||cpuThinking} onClick={()=>{setPending([]);setLane(undefined);}}>選び直す</button>}<button aria-label="選択を解除" disabled={!selected||animating||cpuThinking} onClick={cancel}>解除</button><button className="primary" aria-label="確定して実行" disabled={!chosen||animating||cpuThinking} onClick={execute}>確定</button></>}</>} commands={commands} primaryControls={!fallback ? primaryControls : undefined} state={field} endgame={game.result ? { fresh: !openedFinished.current&&!celebrated, label: resultLabel!, reason: reasonText(game.result, mode), onNew: mode === 'cpu' ? onNewGame : undefined, onReplay: mode === 'cpu' && initialPlacements ? () => {setCelebrated(true);setReplaying(true);} : undefined, onSave } : undefined} onDragStart={dragStart} onPieceDrop={drop} onSiteSelect={site => { if(publicView.pieces.some(p=>!p.known&&p.position===site))setAnalysisSite(site); battlefieldInput.current = true; select(site); }} onLaneSelect={column => { if (!animationBusy.current && !cpuThinking && !game.result && pending.some(move => move.lane === column)) setLane(column); }} onUnavailable={() => setFallback(true)} onAnimationChange={active => { animationBusy.current = active; setAnimating(active); }} />
     </div><RuleReference side="right" /></div>
     {cpuThinking && <p className="thinking" role="status">{cpuFailed ? 'コンピューターの着手が停止しています。軍議操作から再試行できます。' : 'コンピューターが考えています。盤面は着手後に操作できます。'}</p>}
     {latestMove?.kind === 'MOVE' && <p className="latest-event" role="status"><strong>直前の着手</strong><span>{eventText(latestMove, mode)}</span></p>}
