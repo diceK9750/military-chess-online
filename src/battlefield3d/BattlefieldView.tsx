@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { readPace, PACE_KEY, type Duel, type Pace } from './duel';
 import { PIECES } from '../game/pieces';
 import type { BattlefieldHandlers, BattlefieldViewState, CameraPreset } from './state';
 import type { BattlefieldRenderer } from './renderer';
@@ -18,12 +19,15 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
   const host = useRef<HTMLDivElement>(null);
   const renderer = useRef<BattlefieldRenderer | null>(null);
   const resultPanel = useRef<HTMLDivElement>(null);
+  const [pace, setPace] = useState(readPace);
+  const [struck, setStruck] = useState(false);
+  const [contact, setContact] = useState<Duel | null>(null);
   const [settings, setSettings] = useState(readVisualSettings);
   const mobile=useMobileScreen();
   const [automatic] = useState(() => autoQuality({width:window.innerWidth,dpr:window.devicePixelRatio||1,memory:(navigator as Navigator & {deviceMemory?:number}).deviceMemory}));
   const [settingError,setSettingError] = useState('');
   const quality = settings.quality === 'auto' ? automatic : settings.quality;
-  const renderState = useMemo(() => ({...state, quality, overlay:settings.overlay, freshVictory:!!endgame?.fresh && state.result?.winner===state.viewer}), [state,quality,settings.overlay,endgame?.fresh]);
+  const renderState = useMemo(() => ({...state, quality, battlePace:pace, overlay:settings.overlay, freshVictory:!!endgame?.fresh && state.result?.winner===state.viewer}), [state,quality,settings.overlay,endgame?.fresh,pace]);
   const current = useRef({ state:renderState, onSiteSelect, onLaneSelect, onDragStart, onPieceDrop, onAnimationChange,onReplayComplete,onUnavailable });
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const homeCamera: CameraPreset = state.phase === 'replay' ? 'full' : DEFAULT_PLAY_CAMERA;
@@ -46,7 +50,7 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
     const fail = () => {
       const retryGL = renderer.current?.backend === 'webgpu' && !restarting;
       renderer.current?.dispose(); renderer.current = null;
-      if (!cancelled) { setBusy(false); current.current.onAnimationChange?.(false); }
+      if (!cancelled) { setContact(null); setBusy(false); current.current.onAnimationChange?.(false); }
       if (!cancelled && retryGL) { restarting = true; setStatus('loading'); void load(true); return; }
       if (!cancelled) { setStatus('error'); current.current.onUnavailable?.(); }
     };
@@ -62,6 +66,8 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
         onCameraChange:preset=>setCamera(preset),
         onDragStart: site => current.current.onDragStart?.(site),
         onPieceDrop: (from, to, lane) => current.current.onPieceDrop?.(from, to, lane),
+        onContact: () => { if (!cancelled) setStruck(true); },
+        onDuelChange: cue => { if (!cancelled) { setStruck(false); setContact(cue); } },
         onAnimationChange: active => { setBusy(active); current.current.onAnimationChange?.(active); },
       }, forceWebGL, catalogue);
       if (cancelled) { created.dispose(); return; }
@@ -87,7 +93,7 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
   }, []);
   useEffect(() => {
     try { renderer.current?.update(renderState); }
-    catch { renderer.current?.dispose(); renderer.current = null; setBusy(false); setStatus('error'); current.current.onAnimationChange?.(false); current.current.onUnavailable?.(); }
+    catch { renderer.current?.dispose(); renderer.current = null; setContact(null); setBusy(false); setStatus('error'); current.current.onAnimationChange?.(false); current.current.onUnavailable?.(); }
   }, [renderState]);
   const interaction = state.interaction;
   const setup = state.phase === 'setup';
@@ -127,7 +133,16 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
         const piece = state.pieces.find(p => p.position === site);
         return <span key={owner} className={own ? 'own-hq' : 'enemy-hq'}><strong>{own ? '自軍本陣' : '敵軍本陣'}</strong><small>{site} · {piece ? `${piece.owner === state.viewer ? '自軍' : '敵軍'} ${piece.unknown ? '不明駒' : PIECES[piece.type].label}` : '空き'}</small></span>;
       })}</div>
-      {!setup && !replay&&<p className="battlefield-last" aria-label="直前の手"><strong>{state.finished ? '最後の手' : '直前の手'}</strong><span>{lastText}</span>{battleText ? <b className="clash-report">{battleText}</b> : <small>発 → 着</small>}</p>}
+      {!setup && !replay&&<p className="battlefield-last" aria-label="直前の手"><strong>{state.finished ? '最後の手' : '直前の手'}</strong><span>{lastText}</span>{battleText && (!contact || struck) ? <b className="clash-report">{battleText}</b> : <small>{contact?'交戦中':'発 → 着'}</small>}</p>}
+      {busy && !replay && last && <div className="dispatch" data-result={contact?.outcome} data-critical={!!contact?.critical} data-struck={struck}>
+        <div role="status" aria-label="交戦速報">
+          <small>{contact?.critical ? '激戦' : last.actor === state.viewer ? '自軍' : 'CPU'}　{last.from} → {last.to}</small>
+          <strong>{contact?.caption ?? '移動中'}</strong>
+          {contact && struck && <b>{contact.outcome==='MUTUAL' ? '相打ち' :
+            (contact.outcome==='ATTACKER') === (last.actor===state.viewer) ? '自軍残存' : '敵軍残存'}</b>}
+        </div>
+        <button onClick={()=>renderer.current?.skip?.()} aria-label="演出をスキップ">スキップ ⏭</button>
+      </div>}
       {stageOverlay}
       {state.cinematic?.ending&&<div className="cinema-summary" role="status" aria-label="戦史映画の結末"><small>終章 · 正式棋譜の結末</small><strong>{outcome==='victory'?'自軍の勝利':outcome==='defeat'?'CPUの勝利':'引き分け'}</strong><span>{state.cinematic.summary}</span><span>{lastText}</span></div>}
       {state.finished && endgame && outcome === 'victory' && <VictoryCelebration quality={quality} fresh={endgame?.fresh}/>}
@@ -144,7 +159,12 @@ export function BattlefieldView({ state, onSiteSelect, onLaneSelect, onDragStart
     <p className="battlefield-selection" role="status">{setup ? interaction.selectedSite ? `${name} ${interaction.selectedSite}・金枠が交換先` : '自軍23枚のみ表示・CPU配置は非表示' : replay ? '鑑賞専用・着手と保存状態は変更されません' : state.finished ? '終局・全駒公開' : busy ? '移動・戦闘を表示中・操作は少しお待ちください' : !interaction.interactionEnabled ? 'CPUの手番' : interaction.pendingSite ? `${name} ${interaction.selectedSite} → ${interaction.pendingSite}・確定待ち` + (interaction.laneCandidates.length > 1 && !interaction.selectedLane ? '・使用列を選択' : `${interaction.selectedLane ? `・${interaction.selectedLane}列` : ''}・再タップで実行`) : interaction.selectedSite ? `${name} ${interaction.selectedSite}・移動可能 ${new Set(interaction.legalTargets).size}地点` : '青＝自軍 / 赤＝敵軍 · 金枠＋移＝合法移動先'}</p>
     <div className={compact?'mobile-details':'battlefield-extras'} hidden={compact&&!detailsOpen} role={compact?'region':undefined} aria-label={compact?'戦場の詳細操作':undefined}>
     {compact&&<div className="mobile-sheet-header"><strong>保存・参謀・設定</strong><button onClick={()=>{setDetailsOpen(false);moreButton.current?.focus();}}>詳細を閉じる</button></div>}
-    <details className="battlefield-settings"><summary>戦場設定 · {quality === 'light' ? '軽量' : quality === 'high' ? '高品質' : '標準'}</summary><label>描画品質 <select aria-label="描画品質" disabled={busy} value={settings.quality} onChange={e=>setSettings(v=>({...v,quality:e.target.value as QualityChoice}))}><option value="auto">自動</option><option value="high">高品質</option><option value="standard">標準</option><option value="light">軽量</option></select></label><label><input aria-label="戦況レイヤー" type="checkbox" checked={settings.overlay} disabled={busy} onChange={e=>setSettings(v=>({...v,overlay:e.target.checked}))}/>戦況レイヤー</label><small>敵の接近位置・突破口・公開情報の経路。敵の攻撃範囲や勝率ではありません。</small>{settings.overlay&&<p role="status">自軍本陣付近の敵 {approachingEnemies(state).length}枚 · 選択駒の合法地点 {new Set(state.interaction.legalTargets).size}か所</p>}{settingError&&<p role="status">{settingError}</p>}</details>
+    <details className="battlefield-settings"><summary>戦場設定 · {quality === 'light' ? '軽量' : quality === 'high' ? '高品質' : '標準'}</summary>
+      {!replay && <label>着手演出 <select aria-label="着手演出" disabled={busy} value={pace} onChange={event=>{
+        const value=Number(event.target.value) as Pace;
+        setPace(value);
+        try {localStorage.setItem(PACE_KEY,String(value));} catch {setSettingError('着手演出の設定は今回だけ有効です。');}
+      }}><option value="1">標準</option><option value="2">高速（2倍）</option><option value="0">省略</option></select></label>}<label>描画品質 <select aria-label="描画品質" disabled={busy} value={settings.quality} onChange={e=>setSettings(v=>({...v,quality:e.target.value as QualityChoice}))}><option value="auto">自動</option><option value="high">高品質</option><option value="standard">標準</option><option value="light">軽量</option></select></label><label><input aria-label="戦況レイヤー" type="checkbox" checked={settings.overlay} disabled={busy} onChange={e=>setSettings(v=>({...v,overlay:e.target.checked}))}/>戦況レイヤー</label><small>敵の接近位置・突破口・公開情報の経路。敵の攻撃範囲や勝率ではありません。</small>{settings.overlay&&<p role="status">自軍本陣付近の敵 {approachingEnemies(state).length}枚 · 選択駒の合法地点 {new Set(state.interaction.legalTargets).size}か所</p>}{settingError&&<p role="status">{settingError}</p>}</details>
     {(!replay||compact)&&caption}
     <details className="battlefield-key"><summary>駒の見分け方</summary><p><span className="rank-key generals">⬡ 金＝将官・飾緒</span><span className="rank-key colonels">● 銀＝佐官・礼装</span><span className="rank-key officers">■ 水色＝尉官・軽装</span> · 各群の印は強い順に3・2・1。敵の不明駒は共通外見です。</p><PieceLegend/></details>
     {(!compact||!primaryCommands)&&<div className="battlefield-viewport"><div className="battlefield-primary">{primaryControls}{overview}</div></div>}

@@ -1,3 +1,5 @@
+import { impactKit } from './impact';
+import { approach, battleClock, clamp, duel, smooth } from './duel';
 import { chartBackground, finish } from './terrain';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -23,6 +25,7 @@ export interface BattlefieldRenderer {
   readonly backend: 'webgpu' | 'webgl2';
   update(state: BattlefieldViewState): void;
   reset(): void;
+  skip?(): void;
   setCamera(preset: CameraPreset): void;
   capture?(): Promise<HTMLCanvasElement>;
   dispose(): void;
@@ -64,6 +67,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   const gesture = new TapGesture();
   let animateFrame: ((now: number) => boolean) | undefined;
   let effectsFrame: ((now:number)=>boolean)|undefined;
+  let skip = () => {};
   let restoreFocus: (() => void) | undefined;
   let lastManual=-Infinity;
   let pieceDrag: { id: number; from: Site; x: number; y: number; active: boolean; moveCount: number } | null = null;
@@ -206,6 +210,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   }
   function visibility() {
     clearTimeout(idleTimer); idleTimer = 0;
+    if (reducedMotion.matches || document.hidden) skip();
     if (document.hidden) { cancelAnimationFrame(frame); frame=0; return; }
     if (reducedMotion.matches) {
       for (const actor of actors) {
@@ -584,11 +589,9 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     const pathShape = geometry(new THREE.BoxGeometry(0.12, 0.04, 6));
     const scan = new THREE.MeshBasicMaterial({color:'#bce8ef',transparent:true,opacity:.6}); materials.add(scan);
     scene.add(fxGroup);
-    const inkFx=new THREE.MeshBasicMaterial({color:'#252521',transparent:true,opacity:.8});materials.add(inkFx);
-    const lightFx=new THREE.MeshBasicMaterial({color:'#e9bf64',transparent:true,opacity:.85});materials.add(lightFx);
-    const splatter=geometry(new THREE.BoxGeometry(.22,.04,.1));
-    const particle=geometry(new THREE.IcosahedronGeometry(.035,0));
-    scene.add(units, overlays);
+    const impact = impactKit(geometries, materials);
+    const light = new THREE.PointLight('#ffeeab', 0, 3.6, 2);
+    scene.add(units, overlays, light);
     function update(next: BattlefieldViewState) {
       if (disposed) return;
       const previous = state;
@@ -596,6 +599,11 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
       hasUpdated = true;
       const transition = next.moveCount === previous.moveCount + 1 && next.lastMove ? next.lastMove : null;
       const movingPiece = transition ? previous.pieces.find(piece => piece.position === transition.from) : undefined;
+      if (busy) skip();
+      const defender = transition && next.battleOutcome ? previous.pieces.find(p => p.position === transition.to) : undefined;
+      const animated = !reducedMotion.matches && !document.hidden && next.battlePace !== 0;
+      const cue = transition && animated && movingPiece && defender && next.battleOutcome
+        ? duel(movingPiece, defender, next.battleOutcome, next.finished || transition.to.startsWith('HQ')) : null;
       animateFrame = undefined;hover.clear();hovered=null;delete canvas.dataset.hoverSite;
       state = next; units.clear(); overlays.clear(); billboards.length = 0; actors.length = 0;
       positionMeshes.reset();
@@ -616,9 +624,15 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
         hq.sign.material = label(own ? '自軍本陣' : '敵軍本陣', '#ece4cd', own ? '#375f78' : '#86534b', true);
       }
       const moving = new THREE.Group();
-      for (const piece of state.pieces) {
+      const guard = new THREE.Group();
+      // Hold both visible participants until contact, even if neither survives.
+      const cast = cue && transition && movingPiece && defender
+        ? [...state.pieces.filter(p => p.position !== transition.to), {...movingPiece, position:transition.to}, defender]
+        : state.pieces;
+      for (const piece of cast) {
         const { x, z } = sitePoint(piece.position), own = piece.owner === state.viewer;
-        const parent = transition && movingPiece && piece.position === transition.to && piece.owner === movingPiece.owner ? moving : units;
+        const parent = cue && piece === defender ? guard :
+          transition && movingPiece && piece.position === transition.to && piece.owner === movingPiece.owner ? moving : units;
         const group = new THREE.Group(); parent.add(group);
         const selectedPiece = own && piece.position === state.interaction.selectedSite;
         if(selectedPiece){
@@ -707,71 +721,122 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
         plaque.userData = { site: piece.position, plaque: true, plaqueWidth: plateWidth, ...(piece.unknown ? {privacyStable:true} : {}) }; billboards.push(plaque);
         if (actor) { actor.plaque = plaque; plaque.userData.labelScale = SPRITE_LABEL_SCALE; }
       }
-      units.add(moving);
-      let travelMs = 0;
-      if (transition && movingPiece && !reducedMotion.matches) {
-        const profile=travelProfile(motionProfile(movingPiece));
+      units.add(moving, guard);
+      if (transition && movingPiece && animated) {
+        const profile = travelProfile(motionProfile(movingPiece));
         const from = sitePoint(transition.from), to = sitePoint(transition.to);
-        const ghost = !moving.children.length;
-        if (ghost) {
-          // An eliminated attacker uses only the previously visible representation.
-          mesh(badge, movingPiece.owner === state.viewer ? blue : red, to.x, 0.16, to.z, moving);
-          if (spritesEnabled) addActor(movingPiece, to.x, to.z, moving);
-        }
-        const travellers = actors.filter(actor => actor.mesh.parent === moving || actor.mesh.parent?.parent === moving);
-        travelMs = next.freshVictory ? 1200 : profile.duration * (next.phase === 'replay' ? 1.5 : 1);
-        // Lean into the on-screen direction of travel.
+        const travellers = actors.filter(actor => actor.mesh.parent?.parent === moving);
+        const speed = next.battlePace || 1;
+        const timing = battleClock(!!cue?.critical, speed);
+        const travelMs = cue ? timing.contact : (next.freshVictory ? 1200 : profile.duration) / speed;
         const screenRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
-        const side = Math.sign(screenRight.x * (to.x - from.x) + screenRight.z * (to.z - from.z)) || 1;
+        const direction = new THREE.Vector3(to.x-from.x,0,to.z-from.z);
+        const side = Math.sign(screenRight.dot(direction)) || 1;
+        const distance = direction.length();
+        direction.normalize();
         const start = performance.now();
+        const placeUnit = (piece: THREE.Group, offset: number, height: number, scale: number, sway = 0) => {
+          piece.scale.setScalar(scale);
+          piece.position.set(to.x*(1-scale)+direction.x*offset+direction.z*sway, height,
+            to.z*(1-scale)+direction.z*offset-direction.x*sway);
+        };
+        const laneOffset = (progress: number) => transition.lane ?
+          (transition.lane==='C'?-.5:.5)*smooth(progress*6)*smooth((1-progress)*6) : 0;
+        if (next.freshVictory) { canvas.dataset.ceremony='decisive-replay'; setCamera('last'); }
+        if (cue) {
+          const spot = new THREE.Vector3(to.x,.16,to.z);
+          const show = impact.begin(fxGroup, cue, state.quality ?? 'standard', spot, direction);
+          light.color.set(cue.color);
+          light.position.set(to.x,1.12,to.z);
+          canvas.dataset.battleEffect = cue.outcome;
+          canvas.dataset.motif = cue.motif;
+          handlers.onDuelChange?.(cue);
+          const origin = camera.position.clone(), aim = controls.target.clone(), revision = cameraRevision;
+          const focus = allowBattleCamera(false, start-lastManual);
+          const vertical = cameraPreset === 'top';
+          const close = new THREE.Vector3(to.x,vertical ? 4.6 : 3.7,to.z+(state.viewer===1?1:-1)*(vertical?.001:3));
+          const focusAt = new THREE.Vector3(to.x,.3,to.z);
+          canvas.dataset.cameraDirector = focus ? 'focus' : 'manual';
+          restoreFocus = () => {
+            if (focus && revision === cameraRevision) {
+              camera.position.copy(origin); controls.target.copy(aim); controls.update();
+            }
+            restoreFocus = undefined;
+          };
+          let resolved = false, reported = false;
+          const clear = () => {
+            if (resolved) return;
+            resolved = true;
+            restoreFocus?.();
+            fxGroup.clear(); light.intensity = 0;
+            delete canvas.dataset.battleEffect; delete canvas.dataset.battlePhase; delete canvas.dataset.motif;
+            handlers.onDuelChange?.(null);
+            const removed = cue.outcome === 'ATTACKER' ? [guard] : cue.outcome === 'DEFENDER' ? [moving] : [moving,guard];
+            for (const group of removed) group.removeFromParent();
+            for (let i = actors.length - 1; i >= 0; --i) {
+              if (removed.some(group => actors[i].mesh.parent?.parent === group)) actors.splice(i, 1);
+            }
+            for (let i = billboards.length - 1; i >= 0; --i) {
+              if (removed.some(group => billboards[i].parent?.parent === group)) billboards.splice(i, 1);
+            }
+            for (const group of [moving,guard]) {
+              group.position.set(0,0,0); group.scale.setScalar(1);
+              group.traverse(o => { if (o.userData.plaque) o.visible = true; });
+            }
+            overlays.visible = true;
+          };
+          overlays.visible = false;
+          for (const group of [moving,guard]) group.traverse(o => { if (o.userData.plaque) o.visible = false; });
+          effectsFrame = now => {
+            const elapsed = Math.max(0,now-start);
+            if (elapsed >= timing.end) { clear(); return false; }
+            const march = clamp(elapsed/timing.contact);
+            const clash = clamp((elapsed-timing.contact)/(timing.resolve-timing.contact));
+            const exit = smooth((elapsed-timing.resolve)/(timing.end-timing.resolve));
+            if (!reported && clash >= .2) { reported = true; handlers.onContact?.(); }
+            canvas.dataset.battlePhase = march<1 ? 'approach' : clash<1 ? 'contact' : 'resolution';
+            const {along,lift,sway} = approach(cue.attacker, march);
+            const recoil = .105*Math.sin(clash*Math.PI);
+            const offset = -distance*(1-along) - .31*along*(1-exit) - recoil;
+            const fade = smooth((clash-.53)*1.67+exit);
+            // Respect the selected public C/D flight path over the two HQs.
+            placeUnit(moving,offset,lift,cue.outcome==='ATTACKER'?1:1-fade,sway);
+            moving.position.x += laneOffset(along);
+            placeUnit(guard,.28*along*(1-exit)+recoil,0,cue.outcome==='DEFENDER'?1:1-fade);
+            show(offset,lift,march,clash,exit);
+            light.intensity = (cue.critical ? 6 : 3)*Math.sin(Math.PI*clamp(clash*1.75));
+            if (focus && revision === cameraRevision) {
+              const zoom = (cue.critical ? .85 : .75)*smooth(march)*(1-exit);
+              camera.position.copy(origin).lerp(close,zoom);
+              controls.target.copy(aim).lerp(focusAt,zoom);
+              controls.update();
+            }
+            return true;
+          };
+          effectsFrame(start);
+        }
         animateFrame = now => {
-          const progress = Math.min(1, Math.max(0,now - start) / travelMs);
+          const progress = clamp((now-start)/travelMs);
           const pose = travelPose(profile, progress);
-          moving.position.set((from.x - to.x) * (1 - pose.travel), pose.hop, (from.z - to.z) * (1 - pose.travel));
-          for (const actor of travellers) { actor.mesh.userData.inFlight = progress < 1; actor.mesh.userData.lean = -side * pose.lean; actor.mesh.userData.squash = pose.squash; }
-          if (progress === 1 && ghost) { moving.clear(); for (const actor of travellers) actors.splice(actors.indexOf(actor), 1); }
+          if (!cue) moving.position.set((from.x-to.x)*(1-pose.travel)+laneOffset(pose.travel),pose.hop,(from.z-to.z)*(1-pose.travel));
+          const lean = cue ? approach(cue.attacker,progress).lean : pose.lean;
+          for (const actor of travellers) {
+            actor.mesh.userData.inFlight = progress < 1;
+            actor.mesh.userData.lean = -side*lean;
+            actor.mesh.userData.squash = pose.squash;
+          }
           canvas.dataset.moveProgress = progress.toFixed(2);
           if (progress === 1) delete canvas.dataset.moveProgress;
           return progress < 1;
         };
         animateFrame(start);
-        if(next.freshVictory){canvas.dataset.ceremony='decisive-replay';setCamera('last');}
+        skip = () => {
+          if (!animateFrame && !effectsFrame) return;
+          animateFrame?.(Infinity); effectsFrame?.(Infinity);
+          animateFrame = undefined; effectsFrame = undefined;
+          animationStatus(false); requestDraw();
+        };
       }
-      if(transition&&state.battleSite&&state.battleOutcome&&!reducedMotion.matches){
-        restoreFocus?.();
-        fxGroup.clear();const at=sitePoint(state.battleSite),started=performance.now(),outcome=state.battleOutcome;
-        canvas.dataset.battleEffect=outcome;
-        fxGroup.visible=false;
-        const contact=travelMs*.64, duration=Math.max(800,contact+370);
-        const flash=mesh(ring,lightFx,at.x,.24,at.z,fxGroup);flash.rotation.x=-Math.PI/2;
-        const count=qualityProfile(state.quality??'standard').particles;
-        const drops=Array.from({length:count},(_,i)=>mesh(i%2?splatter:particle,i%2?inkFx:scan,at.x,.3,at.z,fxGroup));
-        const slashes = Array.from({ length: outcome === 'MUTUAL' ? 2 : 1 }, (_, i) => {
-          const slash = mesh(splatter, inkFx, at.x, 1.1, at.z, fxGroup);
-          slash.rotation.y = i === 0 ? Math.PI / 4 : -Math.PI / 4;
-          return slash;
-        });
-        const cameraPosition=camera.position.clone(),cameraTarget=controls.target.clone(),focusRevision=cameraRevision;
-        const focus=allowBattleCamera(false,started-lastManual);
-        restoreFocus = () => {
-          if (focus && lastManual <= started && focusRevision===cameraRevision) {
-            camera.position.copy(cameraPosition); controls.target.copy(cameraTarget); controls.update();
-          }
-          restoreFocus = undefined;
-        };
-        canvas.dataset.cameraDirector=focus?'focus':'manual';
-        effectsFrame=now=>{
-          const elapsed=Math.max(0,now-started);
-          const t=Math.min(1,Math.max(0,(elapsed-contact)/(duration-contact)));
-          fxGroup.visible=elapsed>=contact;
-          drops.forEach((drop,i)=>{const angle=i/count*Math.PI*2;drop.position.set(at.x+Math.cos(angle)*t*.85,.5+Math.sin(t*Math.PI)*.7,at.z+Math.sin(angle)*t*.85);drop.rotation.y=angle;drop.scale.setScalar(1-t);});
-          slashes.forEach(slash => { slash.scale.set(4 * (1 - t), 1, 1); slash.position.y = 1.1 + Math.sin(t * Math.PI) * .2; });
-          flash.scale.setScalar(.8+t*.9);lightFx.opacity=(1-t)*.8;inkFx.opacity=(1-t)*.8;
-          if(outcome==='MUTUAL'){flash.scale.x*=1.4;flash.rotation.z=t*Math.PI;}
-          if(focus&&lastManual<=started&&focusRevision===cameraRevision){const zoom=Math.sin(Math.min(1,elapsed/duration)*Math.PI)*.32,side=state.viewer===1?1:-1,vertical=cameraPreset==='top';camera.position.copy(cameraPosition).lerp(new THREE.Vector3(at.x,vertical?6:5,at.z+side*(vertical?.001:4)),zoom);controls.target.copy(cameraTarget).lerp(new THREE.Vector3(at.x,.3,at.z),zoom);controls.update();}
-          if(t===1){restoreFocus?.();fxGroup.clear();delete canvas.dataset.battleEffect;return false;}return true;
-        };
-      } else if(next.moveCount!==previous.moveCount&&!transition){restoreFocus?.();fxGroup.clear();effectsFrame=undefined;delete canvas.dataset.battleEffect;}
       animationStatus(!!animateFrame || !!effectsFrame);
       const interaction = state.interaction;
       canvas.dataset.selectedSite=interaction.selectedSite??'';
@@ -837,9 +902,9 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
       if (state.lastMove) {
         const from = sitePoint(state.lastMove.from), to = sitePoint(state.lastMove.to);
         const direction = new THREE.Vector3(to.x - from.x, 0, to.z - from.z), length = direction.length(); direction.normalize();
-        const shaft = mesh(arrowShaft, arrowMaterial, (from.x + to.x) / 2, 0.65, (from.z + to.z) / 2, units);
+        const shaft = mesh(arrowShaft, arrowMaterial, (from.x + to.x) / 2, 0.65, (from.z + to.z) / 2, overlays);
         shaft.scale.y = length; shaft.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
-        const head = mesh(arrowHead, arrowMaterial, to.x, 0.65, to.z, units); head.quaternion.copy(shaft.quaternion);
+        const head = mesh(arrowHead, arrowMaterial, to.x, 0.65, to.z, overlays); head.quaternion.copy(shaft.quaternion);
         for (const [point, text] of [[from, '発'], [to, '着']] as const) {
           const mark = mesh(ring, arrowMaterial, point.x, .15, point.z, overlays); mark.rotation.x = -Math.PI / 2;
           const tag = mesh(geometryTag, label(text, '#272b29', '#f7d57a', true), point.x, .38, point.z - .3, overlays);
@@ -867,7 +932,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     }); observer.observe(host);
     rebuild = () => update(state);
     update(initial); resize();
-    return { backend: backend.kind, update: next => { if (next !== state) update(next); }, reset, setCamera:preset=>setCamera(preset,true), dispose,
+    return { backend: backend.kind, update: next => { if (next !== state) update(next); }, reset, skip:()=>skip(), setCamera:preset=>setCamera(preset,true), dispose,
       capture:async()=>{if(disposed)throw new Error('戦場は閉じられています');if(backend.kind==='webgpu'&&renderer.renderAsync)await renderer.renderAsync(scene,camera);else renderer.render(scene,camera);const copy=document.createElement('canvas');copy.width=canvas.width;copy.height=canvas.height;const context=copy.getContext('2d');if(!context)throw new Error('画像を作成できません');context.drawImage(canvas,0,0);return copy;} };
   } catch (error) { dispose(); throw error; }
 }

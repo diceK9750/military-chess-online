@@ -39,7 +39,9 @@ export function Chronicle({ game, initial, onClose, onSave, onTitle, recordedAt 
     const timer=setTimeout(()=>{if(index>=recording.frames.length-1){renderCompletion.current.due=true;if(renderCompletion.current.ready||fallback)setPlaying(false);}else {setChapterOverride(null);setIndex(i=>i+1);}},Math.max(0,schedule.duration-clock.elapsed));
     return()=>{clearTimeout(timer);if(clock.startedAt===startedAt){clock.elapsed=Math.min(clock.schedule.duration,clock.elapsed+Math.max(0,performance.now()-startedAt));clock.startedAt=null;}};
   }, [playing, index, speed, recording, pageVisible,intro,fallback]);
- useEffect(()=>{if(!playing||!index||!recording)return;const event=[...recording.frames[index].events].reverse().find(e=>e.kind==='MOVE');playCue(event?.battle?'battle':recording.chapters.some(c=>c.index===index)?'analysis':'move');},[index,playing,recording]);
+ useEffect(()=>{if(!playing||!index||!recording)return;const event=[...recording.frames[index].events].reverse().find(e=>e.kind==='MOVE');if (!event?.battle) playCue(recording.chapters.some(c=>c.index===index)?'analysis':'move');
+   else if (fallback || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) playCue('battle');
+ },[index,playing,recording,fallback]);
  const baseView=useMemo(()=>recording?chronicleView(recording.frames[index],game,[...initial.p1,...initial.p2]):null,[recording,index,game,initial]);
  // Several highlights recorded on one move share a single act, so chapter numbers never jump (第1章 → 第5章).
  const acts=useMemo(()=>recording?tvActs(recording.chapters):[],[recording]),act=tvActAt(acts,index);

@@ -69,7 +69,10 @@ export function LocalGame({ initial, onChange, mode = 'debug', difficulty = 'eas
   const openedFinished=useRef(initial.result!==null);
   const [guide,setGuide]=useState(()=>{try{return localStorage.getItem('military-chess-guide-v1')!=='done';}catch{return true;}});
   const heardMove=useRef(initial.moveCount);
-  useEffect(()=>{if(game.moveCount===heardMove.current)return;heardMove.current=game.moveCount;const last=[...game.events].reverse().find(e=>e.kind==='MOVE');if(game.result?.winner===1&&mode==='cpu')playVictory();else playCue(game.result?'end':last?.kind==='MOVE'&&last.battle?'battle':'move');},[game,mode]);
+  useEffect(()=>{if(game.moveCount===heardMove.current)return;heardMove.current=game.moveCount;const last=[...game.events].reverse().find(e=>e.kind==='MOVE');if(game.result?.winner===1&&mode==='cpu')playVictory();else if (game.result) playCue('end');
+    else if (!last?.battle) playCue('move');
+    else if (fallback || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) playCue('battle');
+  },[game,mode,fallback]);
   useEffect(()=>{if(game.moveCount>0){setGuide(false);try{localStorage.setItem('military-chess-guide-v1','done');}catch{/* Optional. */}}},[game.moveCount]);
   const [animating, setAnimating] = useState(false);
   const animationBusy = useRef(false);
@@ -101,7 +104,8 @@ export function LocalGame({ initial, onChange, mode = 'debug', difficulty = 'eas
   const targetPiece = pending.length ? game.pieces.find(piece => piece.position === pending[0].to) : null;
 
   useEffect(() => {
-    if (!cpuThinking) return;
+    // Do not overwrite the human move while the battlefield is showing contact.
+    if (!cpuThinking || animating || animationBusy.current) return;
     const previous = cpuAttempt.current;
     // Failed/completed snapshots never run again because of a parent re-render.
     if (previous?.game === game && (previous.failed || previous.completed) && !retryRequested.current) return;
@@ -131,7 +135,7 @@ export function LocalGame({ initial, onChange, mode = 'debug', difficulty = 'eas
       catch { setError('着手は完了しましたが、保存などの更新通知に失敗しました。'); }
     }, 80);
     return () => clearTimeout(timer);
-  }, [cpuThinking, game, difficulty, cpuSeed, cpuRetry]);
+  }, [cpuThinking, game, difficulty, cpuSeed, cpuRetry, animating]);
   function retryCpu() {
     const request = cpuAttempt.current;
     if (!cpuThinking || !request?.failed || request.completed || request.game !== game || retryRequested.current) return;

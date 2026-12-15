@@ -303,3 +303,30 @@ test('viewer 2 also keeps the name at the feet and the selection tag at the top 
   expect(plaqueWorld.z).toBeLessThan(origin.z);
   expect(tagWorld.z).toBeGreaterThan(origin.z);
 });
+
+test.each(['ATTACKER','DEFENDER','MUTUAL'] as const)('live %s settles to the recorded board on skip without replaying contact', async outcome=>{
+  let now=0;
+  vi.spyOn(performance,'now').mockImplementation(()=>now);
+  const element=host(), busy=vi.fn(), onContact=vi.fn(), failed=vi.fn();
+  const attacker={position:'B4' as const,owner:1 as const,unknown:false as const,type:'engineer' as const};
+  const defender={position:'B5' as const,owner:2 as const,unknown:true as const};
+  const initial={...view(),pieces:[attacker,defender]};
+  renderer=await createBattlefield(element,initial,failed,{onSiteSelect:vi.fn(),onLaneSelect:vi.fn(),onAnimationChange:busy,onContact});
+  draw();
+  const canvas=element.querySelector('canvas')!, start=canvas.dataset.cameraPose;
+  const pieces=outcome==='MUTUAL'?[]:outcome==='ATTACKER'?[{...attacker,position:'B5' as const}]:[defender];
+  renderer.update({...initial,moveCount:1,lastMove:{from:'B4',to:'B5',actor:1},battleSite:'B5',battleOutcome:outcome,pieces});
+  now=600;draw();
+  expect(canvas.dataset.battlePhase).toBe('contact');
+  expect(canvas.dataset.motif).toBe('probe');
+  expect(canvas.dataset.cameraPose).not.toBe(start);
+  expect(onContact).toHaveBeenCalledTimes(1);
+  renderer.skip!();renderer.skip!();now=1200;draw();
+  expect(failed).not.toHaveBeenCalled();
+  expect(canvas.dataset.battlePhase).toBeUndefined();
+  expect(canvas.dataset.cameraPose).toBe(start);
+  expect(busy.mock.calls).toEqual([[true],[false]]);
+  const present:string[]=[];
+  (backend.render.mock.calls.at(-1)![0] as Object3D).traverse(o=>{if(o.userData.actorSheet)present.push(o.userData.actorSheet);});
+  expect(present).toEqual(outcome==='MUTUAL'?[]:outcome==='ATTACKER'?['engineer']:['unknown']);
+});

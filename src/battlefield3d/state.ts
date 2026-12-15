@@ -6,6 +6,7 @@ export type BattlefieldPiece = { readonly owner: Player; readonly position: Site
   { readonly unknown: true } | { readonly unknown: false; readonly type: PieceType }
 );
 export interface BattlefieldViewState {
+  readonly battlePace?: import('./duel').Pace;
   readonly battleOutcome?: Outcome;
   readonly analysis?: BattlefieldAnalysis;
   readonly phase?: 'setup' | 'replay';
@@ -37,6 +38,8 @@ export interface BattlefieldHandlers {
   onLaneSelect(lane: 'C' | 'D'): void;
   onDragStart?(site: Site): void;
   onPieceDrop?(from: Site, to: Site, lane?: 'C' | 'D'): void;
+  onContact?(): void;
+  onDuelChange?(cue: import('./duel').Duel | null): void;
   onAnimationChange?(active: boolean): void;
   onReplayComplete?(moveCount:number):void;
   onCameraChange?(preset: CameraPreset): void;

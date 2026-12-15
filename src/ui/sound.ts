@@ -1,3 +1,5 @@
+import type { Duel } from '../battlefield3d/duel';
+
 export type SoundCue='select'|'move'|'analysis'|'battle'|'end';
 let context:AudioContext|null=null,enabled=false;
 const voices:Readonly<Record<SoundCue,{frequency:number;duration:number;wave:OscillatorType}>>={select:{frequency:320,duration:.065,wave:'triangle'},move:{frequency:190,duration:.12,wave:'triangle'},analysis:{frequency:620,duration:.09,wave:'sine'},battle:{frequency:148,duration:.29,wave:'triangle'},end:{frequency:390,duration:.4,wave:'sine'}};
@@ -14,6 +16,30 @@ export function playCue(cue:SoundCue) {
     gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(cue==='battle'?.045:.022,now+.008);gain.gain.exponentialRampToValueAtTime(.0001,now+voice.duration);
     osc.connect(gain);gain.connect(context.destination);osc.start(now);osc.stop(now+voice.duration);osc.onended=()=>{osc.disconnect();gain.disconnect();};
   }catch{/* Never affect game transitions. */}
+}
+/** A short, bounded two-voice accent at the visual contact frame. */
+export function playContact(cue: Duel) {
+  const audio = context;
+  if (!enabled || !audio || audio.state !== 'running') return;
+  try {
+    const note = (pitch:number, end:number, wave:OscillatorType, offset:number, length:number, level:number) => {
+      const osc=audio.createOscillator(), gain=audio.createGain(), t=audio.currentTime+offset;
+      osc.type=wave;
+      osc.frequency.setValueAtTime(pitch,t);
+      osc.frequency.exponentialRampToValueAtTime(end,t+length);
+      gain.gain.setValueAtTime(.0001,t);
+      gain.gain.exponentialRampToValueAtTime(level,t+.009);
+      gain.gain.exponentialRampToValueAtTime(.0001,t+length);
+      osc.connect(gain); gain.connect(audio.destination);
+      osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+      osc.start(t); osc.stop(t+length);
+    };
+    const heavy = cue.motif === 'shell' || cue.motif === 'blast';
+    note(cue.pitch, cue.defused ? 910 : heavy ? 32 : cue.pitch*.42,
+      cue.motif === 'ambush' || cue.defused ? 'sine' : 'triangle',0,heavy ? .32 : .18, cue.critical ? .054 : .04);
+    const finish = cue.outcome === 'MUTUAL' ? 50 : cue.outcome === 'DEFENDER' ? 130 : 392;
+    note(cue.defused ? 698 : heavy ? 93 : 210,finish,'sine',.072,cue.critical ? .24 : .14,.027);
+  } catch { /* Optional audio cannot interrupt the renderer. */ }
 }
 export function closeSound(){enabled=false;void context?.close().catch(()=>{});context=null;}
 

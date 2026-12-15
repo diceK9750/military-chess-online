@@ -1,3 +1,5 @@
+import { approach, duel } from './duel';
+import { impactKit } from './impact';
 import { finish } from './terrain';
 import * as THREE from 'three';
 import {createBackend} from './backend';
@@ -29,6 +31,7 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
  // Broadcast lighting: warm key, cool rim from behind the enemy line, soft sky fill; graded per shot.
  const hemi=new THREE.HemisphereLight('#fff1d0','#385a49',2.2),sun=new THREE.DirectionalLight('#ffe9be',3),rim=new THREE.DirectionalLight('#9cc2ff',1.1),impact=new THREE.PointLight('#ffd27a',0,5,2);sun.position.set(-6,9,8);rim.position.set(5,6,-9);impact.name='historical-impact-light';scene.add(hemi,sun,rim,impact);
  const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>();
+ const contacts = impactKit(geometries,materials);
  const geo=<T extends THREE.BufferGeometry>(g:T)=>{geometries.add(g);return g;};
  const mat=(c:string)=>{const metallic=['#e4c060','#cbd9d8','#9bcdd4','#e4b352'].includes(c.toLowerCase());const m=new THREE.MeshStandardMaterial({color:c,roughness:metallic?.34:.78,metalness:metallic?.42:.06,flatShading:true});materials.add(m);return m;};
  const box=geo(new THREE.BoxGeometry(1,1,1)),cylinder=geo(new THREE.CylinderGeometry(.5,.5,1,6)),cone=geo(new THREE.ConeGeometry(.5,1,6)),head=geo(new THREE.IcosahedronGeometry(.5,0)),plane=geo(new THREE.PlaneGeometry(1,1));
@@ -267,7 +270,7 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
    else if(!previous.cinematic?.playing&&next.cinematic.playing&&paused!==null){started+=now-paused;paused=null;requestDraw();}
    return;
   }
-  completedMove=-1;populated=true;animation=undefined;activeTiming=undefined;paused=null;settled=true;shotProgress=1;effects.clear();clearUnits();routes.clear();shotPool.reset();routeMotion=[];labels.length=2;delete canvas.dataset.battleEffect;delete canvas.dataset.battlePhase;delete canvas.dataset.marching;
+  completedMove=-1;populated=true;animation=undefined;activeTiming=undefined;paused=null;settled=true;shotProgress=1;effects.clear();clearUnits();routes.clear();shotPool.reset();routeMotion=[];labels.length=2;delete canvas.dataset.battleEffect;delete canvas.dataset.motif;delete canvas.dataset.battlePhase;delete canvas.dataset.marching;
   const last=next.lastMove,sequential=hadFrame&&next.moveCount===previous.moveCount+1&&last&&!reduced.matches,mover=sequential?previous.pieces.find(p=>p.position===last.from):undefined,defender=sequential?previous.pieces.find(p=>p.position===last.to):undefined;
   const outcome=next.battleOutcome,battle=!!sequential&&next.battleSite===last?.to&&!!outcome;
   const staticGroups:THREE.Group[]=[];
@@ -300,7 +303,9 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
    attacker.rotation.y=Math.atan2(direction.x,direction.z);if(defending)defending.rotation.y=Math.atan2(-contactDirection.x,-contactDirection.z);
    canvas.dataset.renderedSquads=String(staticGroups.length+1+(defending?1:0));
     const dust=battle?Array.from({length:qualityProfile(next.quality??'standard').particles},()=>mesh(smokeGeo,dustMaterial,b.x,cinemaGroundHeight(b.x,b.z)+.25,b.z,1,1,1,effects)):[];
-   if(battle){canvas.dataset.battleEffect=outcome;canvas.dataset.battlePhase='approach';}
+   const cue = battle ? duel(mover,defender,outcome,last.to.startsWith('HQ') || next.cinematic.ending || next.cinematic.shot==='decisive') : null;
+   const show = cue ? contacts.begin(effects,cue,next.quality??'standard',new THREE.Vector3(b.x,cinemaGroundHeight(b.x,b.z),b.z),contactDirection) : null;
+   if(cue){canvas.dataset.battleEffect=cue.outcome;canvas.dataset.battlePhase='approach';canvas.dataset.motif=cue.motif;impact.color.set(cue.color);}
    const shot=next.cinematic.shot,decisive=shot==='decisive',dwell=Math.max(0,next.cinematic.dwell??0),plan={from:a,to:b,battle,decisive,aspect:camera.aspect},partial=next.cinematic.shot==='march'&&!battle;
    const burst=battle?mesh(routeRing,burstMaterial,b.x,cinemaGroundHeight(b.x,b.z)+.55,b.z,1,1,1,effects):undefined;
    let held:CinemaPose|undefined,landed=false;
@@ -308,10 +313,11 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
    started=performance.now();
     animation=now=>{
     const timing=activeTiming!,duration=timing.march+timing.clash+timing.exit,elapsed=Math.max(0,now-started),travel=Math.min(1,elapsed/timing.march),kind=mover.unknown?'soldier':mover.type;
-      const t=kind==='cavalry'?1-Math.pow(1-travel,2):kind==='engineer'?travel:travel*travel*(3-2*travel),point=cinemaRoutePoint(path,t),before=cinemaRoutePoint(path,Math.max(0,t-.025)),ahead=cinemaRoutePoint(path,Math.min(1,t+.025)),heading=cinemaRouteDirection(path,t),tangent=new THREE.Vector3(heading.x,cinemaGroundHeight(ahead.x,ahead.z)-cinemaGroundHeight(before.x,before.z),heading.z);
+      const run = cue ? approach(cue.attacker, travel) : null;
+      const t=run ? run.along : kind==='cavalry'?1-Math.pow(1-travel,2):kind==='engineer'?travel:travel*travel*(3-2*travel),point=cinemaRoutePoint(path,t),before=cinemaRoutePoint(path,Math.max(0,t-.025)),ahead=cinemaRoutePoint(path,Math.min(1,t+.025)),heading=cinemaRouteDirection(path,t),tangent=new THREE.Vector3(heading.x,cinemaGroundHeight(ahead.x,ahead.z)-cinemaGroundHeight(before.x,before.z),heading.z);
      if(tangent.lengthSq()<1e-8)tangent.copy(contactDirection);else tangent.normalize();
      if(tangent.lengthSq()>0)attacker.rotation.y=Math.atan2(tangent.x,tangent.z);
-    const bob=kind==='aircraft'?Math.sin(t*Math.PI)*1.1:kind==='tank'||kind==='spy'?0:Math.sin(travel*Math.PI*12)*(kind==='cavalry'?.07:kind==='engineer'?.04:.02)*(1-travel);
+    const bob=run ? run.lift : kind==='aircraft'?Math.sin(t*Math.PI)*1.1:kind==='tank'||kind==='spy'?0:Math.sin(travel*Math.PI*12)*(kind==='cavalry'?.07:kind==='engineer'?.04:.02)*(1-travel);
       const groundY=cinemaGroundHeight(point.x,point.z);
       if(routeTracer&&routeHalo){routeTracer.position.set(point.x,groundY+.12,point.z);routeTracer.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),tangent);routeHalo.position.set(point.x,groundY+.025,point.z);routeHalo.scale.setScalar(.68+.16*Math.sin(now*.012));canvas.dataset.routeProgress=travel.toFixed(3);}
      attacker.position.set(point.x,groundY+bob,point.z);
@@ -319,12 +325,17 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
     if(battle){canvas.dataset.battlePhase=elapsed<timing.march?'approach':elapsed<timing.march+timing.clash?'contact':'resolution';
      // Keep both forces readable at contact; only formal removals disappear.
       attacker.position.addScaledVector(contactDirection,-.3*travel*(1-exit));attacker.position.y=cinemaGroundHeight(attacker.position.x,attacker.position.z)+bob;if(defending){defending.position.set(b.x+contactDirection.x*.22*travel*(1-exit),0,b.z+contactDirection.z*.22*travel*(1-exit));defending.position.y=cinemaGroundHeight(defending.position.x,defending.position.z);}
+     if (run && show) {
+       attacker.position.x+=tangent.z*run.sway;
+       attacker.position.z-=tangent.x*run.sway;
+       show((attacker.position.x-b.x)*contactDirection.x+(attacker.position.z-b.z)*contactDirection.z,bob,travel,clash,exit);
+     }
      dustMaterial.opacity=clash>0?(1-exit)*.35:0;dust.forEach((o,i)=>{const angle=i/dust.length*Math.PI*2;o.position.set(b.x+Math.cos(angle)*clash*.5,cinemaGroundHeight(b.x,b.z)+.15+Math.sin(clash*Math.PI)*.35,b.z+Math.sin(angle)*clash*.5);o.scale.setScalar(.5+clash*1.1);});
-     attacker.rotation.z=clash>0&&clash<1?Math.sin(clash*Math.PI*6)*.055:0;if(defending)defending.rotation.z=-attacker.rotation.z;
+     attacker.rotation.z=clash>0&&clash<1?Math.sin(clash*Math.PI*6)*.055:run?.lean??0;if(defending)defending.rotation.z=-attacker.rotation.z;
       if(outcome==='DEFENDER'||outcome==='MUTUAL'){attacker.scale.setScalar(1-exit);attacker.position.y=cinemaGroundHeight(attacker.position.x,attacker.position.z)-exit*.25;}
       if(defending&&(outcome==='ATTACKER'||outcome==='MUTUAL')){defending.scale.setScalar(1-exit);defending.position.y=cinemaGroundHeight(defending.position.x,defending.position.z)-exit*.25;}
     }
-    if(battle){impact.intensity=clash>0&&exit<1?Math.sin(Math.min(1,clash*1.6)*Math.PI)*7*(1-exit):0;if(burst){burst.visible=clash>0&&clash<1;burst.scale.setScalar(.6+clash*2.6);burstMaterial.opacity=(1-clash)*.85;burst.quaternion.copy(camera.quaternion);}}
+    if(battle){impact.intensity=clash>0&&exit<1?Math.sin(Math.min(1,clash*1.6)*Math.PI)*(cue?.critical?10:7)*(1-exit):0;if(burst){burst.visible=clash>0&&clash<1;burst.scale.setScalar(.6+clash*2.6);burstMaterial.opacity=(1-clash)*.85;burst.quaternion.copy(camera.quaternion);}}
     shotProgress=exit;tickSprites(now);
     if(!manualCamera&&elapsed<duration){
      // Broadcast direction: tracking dolly on the march, low push-in and orbit at contact, crane back out.
@@ -332,7 +343,7 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
      else if(exit<=0){const shake=battle&&clash>0&&clash<1?1-clash:0,tracked=tvMovePose(plan,point,travel,clash,shot,shake);
       held=partial?mixPose(overviewPose,tracked,.4,'overview'):tracked;blendPose(shotStart,held,Math.min(1,travel/.3));canvas.dataset.tvCamera=clash>0?'push-in':partial?'drift':'tracking';}
     }
-     if(elapsed>=duration&&!landed){landed=true;effects.clear();impact.intensity=0;if(routeTracer)routeTracer.visible=false;if(routeHalo)routeHalo.visible=false;routeMotion=[];delete canvas.dataset.routeProgress;delete canvas.dataset.battleEffect;delete canvas.dataset.battlePhase;populateUnits(next.pieces,last.to);settled=true;delete canvas.dataset.marching;if(!manualCamera&&!(decisive&&dwell>0&&held))cameraShot(true);}
+     if(elapsed>=duration&&!landed){landed=true;effects.clear();impact.intensity=0;if(routeTracer)routeTracer.visible=false;if(routeHalo)routeHalo.visible=false;routeMotion=[];delete canvas.dataset.routeProgress;delete canvas.dataset.battleEffect;delete canvas.dataset.motif;delete canvas.dataset.battlePhase;populateUnits(next.pieces,last.to);settled=true;delete canvas.dataset.marching;if(!manualCamera&&!(decisive&&dwell>0&&held))cameraShot(true);}
      if(elapsed>=duration){
       // Narration dwell: a slow documentary drift; the decisive capture orbits the hero shot, then cranes to the summary.
       const linger=dwell>0&&!manualCamera?Math.min(1,(elapsed-duration)/dwell):1;
@@ -345,7 +356,7 @@ export async function createBattlefield(host:HTMLElement,initial:BattlefieldView
   }
   if(next.quality!==previous.quality)lastSize='';resize();requestDraw();
  }
- function motionChanged(){if(reduced.matches&&animation){animation=undefined;activeTiming=undefined;paused=null;effects.clear();routeMotion.forEach(object=>object.visible=false);routeMotion=[];delete canvas.dataset.routeProgress;delete canvas.dataset.battleEffect;delete canvas.dataset.battlePhase;delete canvas.dataset.marching;delete canvas.dataset.tvCamera;impact.intensity=0;populateUnits(state.pieces,state.lastMove?.to);settled=true;if(!manualCamera)cameraShot(true);requestDraw();}}
+ function motionChanged(){if(reduced.matches&&animation){animation=undefined;activeTiming=undefined;paused=null;effects.clear();routeMotion.forEach(object=>object.visible=false);routeMotion=[];delete canvas.dataset.routeProgress;delete canvas.dataset.battleEffect;delete canvas.dataset.motif;delete canvas.dataset.battlePhase;delete canvas.dataset.marching;delete canvas.dataset.tvCamera;impact.intensity=0;populateUnits(state.pieces,state.lastMove?.to);settled=true;if(!manualCamera)cameraShot(true);requestDraw();}}
  function lost(e:Event){e.preventDefault();onFailure();}
  function dispose(){if(disposed)return;disposed=true;cancelAnimationFrame(raf);observer.disconnect();visibility.disconnect();document.removeEventListener('visibilitychange',visible);canvas.removeEventListener('webglcontextlost',lost);reduced.removeEventListener('change',motionChanged);batches.forEach(b=>b.dispose());geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());scene.clear();backend.dispose();canvas.remove();}
  try{
