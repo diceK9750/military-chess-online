@@ -46,6 +46,9 @@ export interface BattlefieldHandlers {
   onCameraChange?(preset: CameraPreset): void;
 }
 export type CameraPreset = 'full' | 'top' | 'front' | 'enemy' | 'selected' | 'last';
+/** The in-play board opens straight from above, player's side at the bottom; "視点を戻す" returns here. */
+export const DEFAULT_PLAY_CAMERA: CameraPreset = 'top';
+
 const idle: BattlefieldInteraction = { selectedSite: null, legalTargets: [], pendingSite: null, laneCandidates: [], selectedLane: undefined, interactionEnabled: false };
 
 /** Setup has no CPU placement or GameState. Copy only human pieces and public interaction. */

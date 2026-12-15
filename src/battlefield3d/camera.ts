@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Vector3 } from 'three';
-import { sitePoint, type CameraPreset } from './state';
+import { sitePoint } from './state';
 import type { Player, Site } from '../game/types';
 
 export interface SelectionCameraFrame {
@@ -45,8 +45,7 @@ export function selectionCameraFrame(aspect: number, viewer: Player, selected: S
   return { position: [camera.position.x, camera.position.y, camera.position.z], target, sites, bounds: { minX, maxX, minZ, maxZ, maxY: 2.2 } };
 }
 
-/** The in-play board opens straight from above, player's side at the bottom; "視点を戻す" returns here. */
-export const DEFAULT_PLAY_CAMERA: CameraPreset = 'top';
+export { DEFAULT_PLAY_CAMERA } from './state';
 
 /** Steeper than ~77 degrees reads as a plan view: character cards lie flat instead of standing. */
 export function isTopDownPitch(pitch: number): boolean {

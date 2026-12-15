@@ -874,11 +874,12 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
       canvas.dataset.legalTargets=[...new Set(interaction.legalTargets)].join('/');
       canvas.dataset.selectedPieceScale=interaction.selectedSite?String(SELECTED_PIECE_SCALE):'1';
       if (!state.phase && !state.finished) for (const {site,symbol} of state.marks ?? []) {
+        if (site === interaction.pendingSite || site === interaction.selectedSite) continue;
         const p=sitePoint(site);
         const hand=symbol==='★'||symbol==='筆';
         const paint=hand ? '#825100' : symbol==='危' ? '#a71f19' : symbol==='警' ? '#274370' : '#136452';
-        const tag=mesh(orderTag,label(symbol,'#fff9e7',paint,true,true,PLAQUE_HEIGHT),p.x+(hand?-.29:.29),.59,p.z-.22,overlays);
-        tag.userData={site, labelScale:isPhoneLabels()?1.22:1}; tag.renderOrder=9;
+        const tag=mesh(orderTag,label(symbol,'#fff9e7',paint,true,true,PLAQUE_HEIGHT),p.x+(hand?-.25:.25),.37,p.z-.15,overlays);
+        tag.userData={site, privacyStable:true, labelScale:isPhoneLabels()?1.08:1}; tag.renderOrder=9;
         billboards.push(tag);
       }
       if(state.overlay){

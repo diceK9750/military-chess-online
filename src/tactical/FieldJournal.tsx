@@ -1,3 +1,4 @@
+import './notebook.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SITES, anchors, isHQ } from '../game/board';
 import { PIECES, PIECE_TYPES } from '../game/pieces';
@@ -138,7 +139,7 @@ export default function Notebook({view,tracks,book,status,warning,save,close,ini
             {current.candidates.map(t=><button key={t} aria-label={PIECES[t].label+'と予想'} aria-pressed={note.guess===t}
               onClick={()=>change({guess:note.guess===t?'':t})}>{PIECES[t].label}</button>)}
           </div>
-          <div className="memo-line"><input aria-label="推理メモ" placeholder="推理メモ（80字まで）" maxLength={80} value={note.text} onChange={e=>change({text:e.target.value})}/>
+          <div className="memo-line"><input aria-label="推理メモ" placeholder="推理メモ（80字まで）" maxLength={80} value={note.text} onChange={e=>change({text:e.target.value})} autoComplete="off"/>
             <button onClick={()=>change(blank)} disabled={!hasNote(note)}>推理を解除</button></div>
         </> : <p>敵駒を選ぶと候補の変化と推理メモを確認できます。</p>}
         <div className="field-order">

@@ -33,5 +33,37 @@ export async function createBackend(onFailure: () => void, forceWebGL = false): 
   const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
   if (!context) throw new Error('WebGL2 unavailable');
   const engine = new WebGLRenderer({ canvas, context, antialias: true });
+  // The Windows WebKit port can lose the composited WebGL layer when its
+  // surface changes size, even though the rendered buffer is intact. Present
+  // each completed frame on one visible 2D canvas on this port only. The
+  // renderer, camera, picking coordinates and frame scheduler stay shared.
+  // Apple devices and other engines keep the direct GPU presentation path.
+  if (navigator.platform === 'Win32' && /AppleWebKit.*Version\/.*Safari\//.test(navigator.userAgent)) {
+    const surface = document.createElement('canvas');
+    const paint = surface.getContext('2d', {alpha:false});
+    if (paint) {
+      const lost = (event: Event) => { event.preventDefault(); onFailure(); };
+      canvas.addEventListener('webglcontextlost', lost);
+      const presenter: RenderEngine = {
+        setPixelRatio: ratio => engine.setPixelRatio(ratio),
+        setSize(width,height) {
+          engine.setSize(width,height,false);
+          surface.width = canvas.width;
+          surface.height = canvas.height;
+        },
+        render(scene,camera) {
+          engine.render(scene,camera);
+          paint.drawImage(canvas,0,0);
+        },
+        dispose() {
+          canvas.removeEventListener('webglcontextlost', lost);
+          engine.dispose();
+          engine.forceContextLoss();
+          surface.width = surface.height = canvas.width = canvas.height = 0;
+        },
+      };
+      return {engine:presenter, canvas:surface, kind:'webgl2', dispose:presenter.dispose};
+    }
+  }
   return { engine, canvas, kind: 'webgl2', dispose: () => { engine.dispose(); engine.forceContextLoss(); } };
 }

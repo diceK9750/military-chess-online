@@ -14,7 +14,7 @@ import {useMobileScreen} from './viewport';
 import {RuleReference} from '../ui/RuleReference';
 import { SPRITE_SHEETS, type SpriteSheetKey } from './spriteSheets';
 import { spriteUrl } from './sprites';
-import {DEFAULT_PLAY_CAMERA} from './camera';
+import {DEFAULT_PLAY_CAMERA} from './state';
 
 export function BattlefieldView({ notebook, bookTrigger, state, onSiteSelect, onLaneSelect, onDragStart, onPieceDrop, onAnimationChange, onReplayComplete, onUnavailable, endgame, commands, primaryControls, caption,primaryCommands,secondaryContent,compactMode=true,stageOverlay,stageHeading,playback }: { notebook?:ReactNode; bookTrigger?:ReactNode; stageOverlay?:ReactNode; stageHeading?:ReactNode; playback?:ReactNode; compactMode?:boolean; state: BattlefieldViewState; commands?: ReactNode; primaryControls?:ReactNode; caption?: ReactNode; primaryCommands?:(open:()=>void)=>ReactNode; secondaryContent?:ReactNode; onUnavailable?(): void; endgame?: { fresh?: boolean; label: string; reason: string; onNew?(): void; onReplay?(): void; onSave?(): void } } & BattlefieldHandlers) {
   const host = useRef<HTMLDivElement>(null);
@@ -156,7 +156,7 @@ export function BattlefieldView({ notebook, bookTrigger, state, onSiteSelect, on
     {replay&&!compact&&<aside className="theater-narrator">{caption}</aside>}
     <div className={compact?"compact-controls":"battlefield-controls"}>{compact&&cameras}
     {expanded && <div className="focus-report">
-      <span>{last ? lastText : setup ? '配置中' : '開戦'} {battleText}</span>
+      <span>{last ? lastText : setup ? '配置中' : '開戦'} {contact && !struck ? '交戦中' : battleText}</span>
       <small>{([state.viewer,state.viewer===1?2:1] as const).map(owner=>{
         const piece=state.pieces.find(p=>p.position==='HQ-P'+owner);
         return <span key={owner}>{owner===state.viewer?'自軍':'敵軍'}本陣　{!piece?'空':piece.unknown?'？':PIECES[piece.type].label}</span>;

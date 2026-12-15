@@ -1,5 +1,5 @@
 import {PIECE_TYPES} from '../game/pieces';
-import {Portrait} from '../ui/FieldGuide';
+import {Portrait} from '../ui/Portrait';
 import {PieceFace} from '../ui/PieceFace';
 import {identity} from './identity';
 import {officerLook} from './regalia';

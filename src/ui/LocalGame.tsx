@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { OptionalPanel } from './OptionalPanel';
+import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { BattlefieldView } from '../battlefield3d/BattlefieldView';
 import { toBattlefieldView } from '../battlefield3d/state';
 import { playCpuTurn } from '../cpu/turn';
@@ -237,10 +238,10 @@ export function LocalGame({ notebookId, initial, onChange, mode = 'debug', diffi
     {game.result && mode === 'cpu' && initialPlacements && <details className="postgame"><summary>終局後の全駒・初期配置・戦闘を確認</summary><p>この対局は終了したため、両軍の情報を表示します。</p>{([1, 2] as const).map(side => <div key={side}><h3>{side === 1 ? 'あなた' : 'コンピューター'}の初期配置</h3><ul>{initialPlacements[side === 1 ? 'p1' : 'p2'].map(piece => <li key={piece.id}>{piece.position}：{PIECES[piece.type].label}</li>)}</ul></div>)}<h3>戦闘の双方の駒種類</h3><ol>{battleDisclosures(game.events, [...initialPlacements.p1, ...initialPlacements.p2]).map((line, index) => <li key={index}>{line}</li>)}</ol><p>全着手は上の対局履歴で確認できます。</p></details>}
   </>;
   if(game.result&&replaying&&initialPlacements)return <Chronicle onSave={onSave} onTitle={onTitle} recordedAt={recordedAt} game={game} initial={initialPlacements} onClose={()=>{replayFocusReturn.current=true;setReplaying(false);}}/>;
-  const notebook = journal.site && initialPlacements && <Suspense fallback={<span role="status">作戦帳を開いています…</span>}>
+  const notebook = journal.site && initialPlacements && <OptionalPanel title="作戦帳" close={()=>journal.setSite(null)}>
     <Notebook {...journal.props} initial={journal.site} close={()=>journal.setSite(null)}
       answers={game.result ? new Map(initialPlacements.p2.flatMap(p=>p.position ? [[p.position,p.type] as const] : [])) : undefined}/>
-  </Suspense>;
+  </OptionalPanel>;
   return <section className="game-screen">
     <div className="section-heading"><div><p className="eyebrow">02 / {mode === 'cpu' ? '対CPU戦' : '開発用対局'}</p><h2 ref={gameHeadingRef} tabIndex={-1}>{game.result ? '対局終了' : cpuThinking ? 'CPUの手番' : mode === 'cpu' ? 'あなたの手番' : `P${game.turn}の手番`}</h2></div><span className="badge">{game.moveCount}手</span></div>
     <div className="triple-layout play-layout"><RuleReference side="left" /><div className={"game-surfaces" + (fallback ? " has-fallback" : "")}>
