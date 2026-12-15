@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useBoardFocus } from './useBoardFocus';
 import { readPace, PACE_KEY, type Duel, type Pace } from './duel';
 import { PIECES } from '../game/pieces';
 import type { BattlefieldHandlers, BattlefieldViewState, CameraPreset } from './state';
@@ -34,6 +35,7 @@ export function BattlefieldView({ notebook, bookTrigger, state, onSiteSelect, on
   const [camera, setCamera] = useState<CameraPreset>(homeCamera);
   const [busy, setBusy] = useState(false);
   const compact=mobile&&compactMode&&status!=='error';
+  const {expanded,toggle,cameras:showCameras,setCameras}=useBoardFocus(compact && state.phase!=='replay' && !state.finished);
   const [detailsOpen,setDetailsOpen]=useState(false),moreButton=useRef<HTMLButtonElement>(null);
   const [captureBusy,setCaptureBusy]=useState(false),[captureNotice,setCaptureNotice]=useState('');
   async function saveScene(share=false){
@@ -120,10 +122,12 @@ export function BattlefieldView({ notebook, bookTrigger, state, onSiteSelect, on
   const overview=(replay||(camera==='selected'&&!state.finished))?<BattlefieldOverview state={state}/>:null;
   const presets: readonly [CameraPreset, string, string][] = [['top','真上','真上'],['full','全景','全景'],['front','自軍正面','自軍'],['enemy','敵軍正面','敵軍'],['selected','選択中の駒','選択'],['last','直前の手を追う','前手']];
   const cameras=(<div className="battlefield-cameras" aria-label="カメラ視点">
-      {presets.map(([preset,label,short]) => <button key={preset} aria-label={label} aria-pressed={camera === preset} disabled={status !== 'ready' || preset === 'selected' && !interaction.selectedSite || preset === 'last' && !last} onClick={() => { setCamera(preset); renderer.current?.setCamera(preset);if(!compact)host.current?.scrollIntoView?.({block:'center',behavior:'instant'}); }}>{compact?short:label}</button>)}
+      {presets.map(([preset,label,short]) => <button key={preset} aria-label={label} aria-pressed={camera === preset} disabled={status !== 'ready' || preset === 'selected' && !interaction.selectedSite || preset === 'last' && !last} onClick={() => { setCamera(preset); setCameras(false); renderer.current?.setCamera(preset);if(!compact)host.current?.scrollIntoView?.({block:'center',behavior:'instant'}); }}>{compact?short:label}</button>)}
     </div>);
-  return <section className={'battlefield-panel battlefield-' + status+(compact?' mobile-battlefield':'')+(replay?' chronicle-theater':'')} aria-label="三次元戦場">
-    <div className="battlefield-header"><strong>{setup ? '三次元配置戦場' : '三次元戦場'} <small>{setup ? `${state.pieces.length} / 23枚` : `${state.moveCount}手目`}</small></strong>{bookTrigger}<span className={'battlefield-turn'+(state.finished?' is-ended':'')} role="status">{setup ? '配置中' : replay ? '戦史再現 · 全駒公開' : state.finished ? '終局' : state.playerTurn === state.viewer ? busy ? '移動・戦闘を表示中' : 'あなたの手番' : 'CPU手番'}</span><button disabled={status !== 'ready'} onClick={() => { setCamera(homeCamera); renderer.current?.reset(); }}>視点を戻す</button></div>
+  return <section className={'battlefield-panel battlefield-' + status+(compact?' mobile-battlefield':'')+(replay?' chronicle-theater':'')+(expanded?' board-focus':'')+(showCameras?' show-presets':'')} aria-label="三次元戦場">
+    <div className="battlefield-header"><strong><span className="field-name">{setup ? '三次元配置戦場' : '三次元戦場'}</span> <small>{setup ? `${state.pieces.length} / 23枚` : `${state.moveCount}手目`}</small></strong>{bookTrigger}
+      {compact && !replay && !state.finished && <button className="board-max" aria-pressed={expanded} aria-label={expanded?'盤面を元に戻す':'盤面を拡大'} onClick={toggle}>{expanded?'縮小':'拡大'}</button>}
+      {expanded && <button className="presets-toggle" aria-expanded={showCameras} onClick={()=>setCameras(!showCameras)}>視点</button>}<span className={'battlefield-turn'+(state.finished?' is-ended':'')} role="status">{setup ? '配置中' : replay ? '戦史再現 · 全駒公開' : state.finished ? '終局' : state.playerTurn === state.viewer ? busy ? '移動・戦闘を表示中' : 'あなたの手番' : 'CPU手番'}</span><button disabled={status !== 'ready'} onClick={() => { setCamera(homeCamera); renderer.current?.reset(); }}>視点を戻す</button></div>
     {!compact&&cameras}
     <p className="next-action battlefield-next" role="status" aria-label="次の操作">{setup?(interaction.selectedSite?'② 金枠の入れ替え先を選ぶ → 軍議操作で陣形保存・配置確定':'① 自軍駒を選ぶ → ② 入れ替える → ③ 陣形保存・配置確定'):replay?'見どころで場面を選ぶ → 再生 → 速度を変更。操作は下の軍議操作へ。':state.finished?'対局終了。結果を確認し、新しい対局・戦史再現・保存へ。':busy?'移動・戦闘を表示中。完了するまでお待ちください。':state.playerTurn!==state.viewer?'CPUの手番。応手をお待ちください。':interaction.pendingSite?interaction.laneCandidates.length>1&&!interaction.selectedLane?'③ C列／D列を選ぶ → 再タップまたは「確定して実行」':'③ 移動先を再タップ、または「確定して実行」':interaction.selectedSite?'② 金枠の移動先を選ぶ':'あなたの手番 · ① 自軍駒を選ぶ'}{setup&&<button className="secondary" onClick={()=>host.current?.parentElement?.querySelector('.formation-library')?.scrollIntoView({block:'start',behavior:'instant'})}>陣形保存・読込へ</button>}</p>
     {stageHeading&&<div className="compact-story-heading">{stageHeading}</div>}
@@ -151,8 +155,15 @@ export function BattlefieldView({ notebook, bookTrigger, state, onSiteSelect, on
     </div>
     {replay&&!compact&&<aside className="theater-narrator">{caption}</aside>}
     <div className={compact?"compact-controls":"battlefield-controls"}>{compact&&cameras}
+    {expanded && <div className="focus-report">
+      <span>{last ? lastText : setup ? '配置中' : '開戦'} {battleText}</span>
+      <small>{([state.viewer,state.viewer===1?2:1] as const).map(owner=>{
+        const piece=state.pieces.find(p=>p.position==='HQ-P'+owner);
+        return <span key={owner}>{owner===state.viewer?'自軍':'敵軍'}本陣　{!piece?'空':piece.unknown?'？':PIECES[piece.type].label}</span>;
+      })}</small>
+    </div>}
     {playback&&<div className="theater-playback">{playback}</div>}
-    {compact&&<div className={"mobile-primary"+(overview?" has-overview":"")} role="region" aria-label="主要COMMAND">{interaction.laneCandidates.length>1&&<div className="mobile-lanes" aria-label="三次元の使用列">{interaction.laneCandidates.map(lane=><button key={lane} aria-pressed={interaction.selectedLane===lane} disabled={!interaction.interactionEnabled||busy} onClick={()=>onLaneSelect(lane)}>三次元 {lane}列</button>)}</div>}<div className="mobile-primary-row"><CompactPiecePicker state={state} busy={busy} onSiteSelect={onSiteSelect}/>{primaryCommands?.(()=>setDetailsOpen(true))}<button ref={moreButton} aria-expanded={detailsOpen} onClick={()=>setDetailsOpen(v=>!v)}><span>保存・</span><wbr/><span>設定</span></button></div>{overview}<small className="mobile-operation" role="status">{setup?selected?<><strong className="compact-selected-name">{name} {interaction.selectedSite}</strong> · 入れ替え先を選ぶ</>:'23/23 · 開始可能 · 駒を2枚選んで交換':replay?'見どころ・解説は「保存・設定」へ':state.finished?'結果を確認して次の対局へ':busy?'移動・戦闘を表示中':state.playerTurn!==state.viewer?'CPUの応手を待つ':interaction.pendingSite?interaction.laneCandidates.length>1&&!interaction.selectedLane?'C/D列を選ぶ → 確定':'再タップまたは確定で実行':selected?<><strong className="compact-selected-name">{name} {interaction.selectedSite}</strong> · 移動先 {new Set(interaction.legalTargets).size}地点</>:'自軍駒 → 移動先 → 再タップで確定'}</small></div>}
+    {compact&&<div className={"mobile-primary"+(overview?" has-overview":"")} role="region" aria-label="主要COMMAND">{interaction.laneCandidates.length>1&&<div className="mobile-lanes" aria-label="三次元の使用列">{interaction.laneCandidates.map(lane=><button key={lane} aria-pressed={interaction.selectedLane===lane} disabled={!interaction.interactionEnabled||busy} onClick={()=>onLaneSelect(lane)}>三次元 {lane}列</button>)}</div>}<div className="mobile-primary-row"><CompactPiecePicker state={state} busy={busy} onSiteSelect={onSiteSelect}/>{primaryCommands?.(()=>setDetailsOpen(true))}<button ref={moreButton} aria-expanded={detailsOpen} onClick={()=>setDetailsOpen(v=>!v)}><span>保存・</span><wbr/><span>設定</span></button></div>{overview}<small className="mobile-operation" role="status">{setup?selected?<><strong className="compact-selected-name">{name} {interaction.selectedSite}</strong> · 入れ替え先を選ぶ</>:'23/23 · 開始可能 · 駒を2枚選んで交換':replay?'見どころ・解説は「保存・設定」へ':state.finished?'結果を確認して次の対局へ':busy?'移動・戦闘を表示中':state.playerTurn!==state.viewer?'CPUの応手を待つ':interaction.pendingSite?interaction.laneCandidates.length>1&&!interaction.selectedLane?'C/D列を選ぶ → 確定':<>{name} {interaction.selectedSite} → {interaction.pendingSite}{interaction.selectedLane?'・'+interaction.selectedLane+'列':''} · 再タップまたは確定で実行</>:selected?<><strong className="compact-selected-name">{name} {interaction.selectedSite}</strong> · 移動先 {new Set(interaction.legalTargets).size}地点</>:'自軍駒 → 移動先 → 再タップで確定'}</small></div>}
     </div>
     <div className="battlefield-guide"><span>{setup ? '2枚をタップ／駒をドラッグして交換' : replay ? '発 → 着の軌跡と解説で追体験 · 見どころから移動できます' : state.finished ? '最後の手を確認し、戦史再現や保存へ' : '駒→移動先→再タップで確定／ドラッグで着手'}</span><span>視点は上のボタンで変更 · 回転・拡大の誤操作なし</span></div>
     {!compact&&interaction.laneCandidates.length > 1 && <div className="battlefield-lanes" aria-label="三次元の使用列">{interaction.laneCandidates.map(lane => <button key={lane} aria-pressed={interaction.selectedLane === lane} disabled={!interaction.interactionEnabled} onClick={() => onLaneSelect(lane)}>三次元 {lane}列</button>)}</div>}

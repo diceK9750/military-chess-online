@@ -58,7 +58,12 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   const hqSigns: { owner: 1 | 2; sign: THREE.Mesh; curtain: THREE.Mesh }[] = [];
   const labelPosition=new THREE.Vector3();
   let busy = false;
-  function animationStatus(active: boolean) { if (busy !== active) { busy = active; handlers.onAnimationChange?.(active); } }
+  function animationStatus(active: boolean) {
+    if (busy === active) return;
+    busy = active;
+    if (!active) skip = () => {};
+    handlers.onAnimationChange?.(active);
+  }
   const labelCache = new Map<string, THREE.MeshBasicMaterial>();
   const units = new THREE.Group();
   const overlays = new THREE.Group();
@@ -161,12 +166,12 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     lines.forEach((line, index) => {
       ctx.font = `700 ${lines.length === 1 ? (wide ? (front ? PLAQUE_FONT : 72) : 68) : index === 0 ? 78 : 50}px "Yu Gothic", "Meiryo", sans-serif`;
       const y = wide ? bh / 2 : lines.length === 1 ? 132 : index === 0 ? 85 : 182;
-      const maxW = bw - pad * 2 - 8;
+      const maxW = bw - (rank && front ? 78 : pad * 2 + 8);
       if (front) { ctx.lineJoin = 'round'; ctx.miterLimit = 2; ctx.lineWidth = 2; ctx.strokeText(line, bw / 2, y, maxW); }
       ctx.fillText(line, bw / 2, y, maxW);
     });
     const texture = new THREE.CanvasTexture(bitmap); texture.colorSpace = THREE.SRGBColorSpace; textures.add(texture);
-    if (front) texture.minFilter = THREE.LinearFilter;
+    if (front) { texture.minFilter = THREE.LinearFilter; texture.generateMipmaps = false; }
     const surface = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, depthTest: false, depthWrite: !front, transparent: front }); materials.add(surface); labelCache.set(key, surface); return surface;
   }
   function sheetMaterial(sheet: SpriteSheetKey) {
@@ -229,6 +234,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     canvas.dataset.spriteLayout = flat ? 'flat' : 'standing';
     // Lean the card back part of the way toward the camera: readable from above, still standing on its cell.
     const tilt = flat ? -Math.PI / 2 : -Math.max(0, pitch) * .55;
+    const phone = isPhoneLabels();
     for (const actor of actors) {
       actorEuler.set(tilt, yaw, actor.mesh.userData.lean ?? 0); actor.mesh.quaternion.setFromEuler(actorEuler);
       const squash = actor.mesh.userData.squash ?? 0, size = flat ? FLAT_SCALE : 1;
@@ -239,7 +245,6 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
       // Flat: the figure's middle sits just above the cell centre, so it never spills onto the cell behind.
       if (flat) actor.mesh.position.addScaledVector(actorUp, FLAT_LIFT - height / 2).setY(FLAT_Y);
       if (actor.plaque) {
-        const phone = isPhoneLabels();
         actor.plaque.userData.labelScale = flat ? (phone ? FLAT_LABEL_SCALE : .86) : SPRITE_LABEL_SCALE;
         // Taller own-side phone plates sit slightly closer in; enemy "?" keeps the public foot drop so it does not cover the cloak.
         const drop = phone && !actor.plaque.userData.privacyStable ? FLAT_PLAQUE_DROP_PHONE : FLAT_PLAQUE_DROP;
@@ -268,20 +273,22 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
         const active = moving || effects;
         orientActors();
         const plaqueDistance = Math.min(1.35,Math.max(.85,camera.position.distanceTo(controls.target)/12));
+        const phone=isPhoneLabels(), short=host.clientHeight<=410;
         billboards.forEach(label => {
-          label.quaternion.copy(camera.quaternion); label.getWorldPosition(labelPosition);
-          const distance = Math.min(1.35,Math.max(.85,labelPosition.distanceTo(camera.position)/12));
+          label.quaternion.copy(camera.quaternion);
           if (label.userData.plaque) {
             // One shared distance, so own, selected and enemy glyphs are the same size on a given viewport.
             const scale = plaqueDistance * (label.userData.labelScale ?? 1);
             let sx = scale, sy = scale;
-            if (isPhoneLabels()) {
+            if (phone) {
               sx *= PHONE_LABEL_SCALE_X;
-              sy *= host.clientHeight <= 410 && cameraPreset === 'top' ? 1.68 : PHONE_LABEL_SCALE_Y;
+              sy *= short && cameraPreset === 'top' ? 1.68 : PHONE_LABEL_SCALE_Y;
             }
             const parentScale = label.parent && label.parent.scale.x !== 0 ? label.parent.scale.x : 1;
             label.scale.set(sx / parentScale, sy / parentScale, scale / parentScale);
           } else {
+            label.getWorldPosition(labelPosition);
+            const distance = Math.min(1.35,Math.max(.85,labelPosition.distanceTo(camera.position)/12));
             label.scale.setScalar((label.userData.privacyStable ? 1 : distance) * (label.userData.focusScale ?? 1) * (label.userData.labelScale ?? 1));
           }
         });
@@ -300,10 +307,10 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     restoreFocus?.();
     cameraRevision++;
     cameraPreset = preset;
-    const distance = fullCameraDistance(camera.aspect);
+    const distance = preset==='top' ? 0 : fullCameraDistance(camera.aspect);
     const side = state.viewer === 1 ? 1 : -1;
     if (preset === 'top') {
-      const frame = topDownFrame(camera.aspect, state.viewer, overlayInset());
+      const frame = topDownFrame(camera.aspect, state.viewer, overlayInset(), !!host.closest('.board-focus'));
       controls.target.set(...frame.target); camera.position.set(...frame.position);
     } else if (preset === 'selected' && (state.interaction.selectedSite || lastFocus)) {
       // The button frames the current selection; once cleared, a resize re-frames the same spot instead of jumping away.
@@ -344,12 +351,20 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   function resize() {
     if (disposed) return;
     const width = Math.max(1, host.clientWidth), height = Math.max(1, host.clientHeight);
-    const ratio = Math.min(window.devicePixelRatio || 1, qualityProfile(state.quality??'standard').pixelRatio);
+    // A short phone screen benefits from a legible backing store even on the light preset.
+    // Bound the extra pixels and leave large/desktop buffers unchanged.
+    const profile = qualityProfile(state.quality??'standard');
+    const cap = state.quality==='light' && isPhoneLabels() ? Math.max(1,Math.min(1.5,Math.sqrt(480000/(width*height)))) : profile.pixelRatio;
+    const ratio = Math.min(window.devicePixelRatio || 1,cap);
     canvas.dataset.quality=state.quality??'standard';canvas.dataset.pixelRatio=String(ratio);
     const phone = isPhoneLabels();
     canvas.dataset.labelDensity = phone ? 'phone' : 'desktop';
-    const size = `${width}/${height}/${ratio}/${phone}`;
+    const size = [width,height,ratio,phone,!!host.closest('.board-focus')].join('/');
     if (size === lastSize) return;
+    if (pointerIds.size) {
+      for (const id of pointerIds) gesture.cancel(id);
+      pointerIds.clear(); scrollTouch=null; cancelDrag();
+    }
     const phoneChanged = lastPhoneLabels !== undefined && lastPhoneLabels !== phone;
     lastPhoneLabels = phone; lastSize = size;
     renderer.setPixelRatio(ratio);
@@ -365,6 +380,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     if(ground)return floor;
     const hit=raycaster.intersectObjects([...units.children,...overlays.children,...pickables],true).find(value=>(value.object.userData.site||value.object.userData.lane)&&figureHit(value));
     if(hit?.object.userData.lane)return hit;
+    if (floor && cameraPreset==='top') return floor;
     // Upright labels can project over a farther cell. A legal floor target wins over that label.
     if(floor&&state.interaction.selectedSite&&state.interaction.legalTargets.includes(floor.object.userData.site as Site))return floor;
     return hit;
@@ -394,8 +410,11 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   function down(event: PointerEvent) {
     if (event.button !== 0) return;
     pointerIds.add(event.pointerId);
-    gesture.down(event.pointerId, event.clientX, event.clientY);
+    gesture.down(event.pointerId, event.clientX, event.clientY,event.pointerType==='touch'?10:6);
     if (pointerIds.size > 1) { cancelDrag(); scrollTouch=null; return; }
+    if (!state.interaction.interactionEnabled || animateFrame || effectsFrame) {
+      gesture.cancel(event.pointerId); return;
+    }
     const site = pick(event)?.object.userData.site as Site | undefined;
     const own = state.pieces.find(p => p.position === site && p.owner === state.viewer && !p.unknown);
     if (own && state.interaction.interactionEnabled && !animateFrame && !effectsFrame && handlers.onPieceDrop) {
@@ -408,7 +427,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   function movePointer(event: PointerEvent) {
     gesture.move(event.pointerId, event.clientX, event.clientY);
     if (pieceDrag?.id === event.pointerId) {
-      if (!pieceDrag.active && Math.hypot(event.clientX-pieceDrag.x,event.clientY-pieceDrag.y)>6) {
+      if (!pieceDrag.active && Math.hypot(event.clientX-pieceDrag.x,event.clientY-pieceDrag.y)>(event.pointerType==='touch'?10:6)) {
         pieceDrag.active = true; handlers.onDragStart?.(pieceDrag.from);
         // A lightweight ghost uses only a known own piece's visible material.
         dragGhost.add(new THREE.Mesh(ghostShape,ghostSurface));
@@ -432,6 +451,9 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     }
   }
   function cancelPointer(event: PointerEvent) { gesture.cancel(event.pointerId); pointerIds.delete(event.pointerId); scrollTouch=null; cancelDrag(); }
+  function lostPointer(event:PointerEvent) {
+    if (pointerIds.has(event.pointerId)) cancelPointer(event);
+  }
   function leavePointer(){if(pieceDrag?.active)return;hovered=null;hover.clear();delete canvas.dataset.hoverSite;canvas.style.cursor='default';requestDraw();}
   function up(event: PointerEvent) {
     pointerIds.delete(event.pointerId);
@@ -443,7 +465,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
         gesture.cancel(event.pointerId);
         if (state.interaction.interactionEnabled && !animateFrame && !effectsFrame && state.moveCount === drag.moveCount && hit) {
           const to = hit.site;
-          const lane = drag.from.startsWith('HQ') && to.startsWith('HQ') ? hit.point.x < 0 ? 'C' : 'D' : undefined;
+          const lane = drag.from.startsWith('HQ') && to.startsWith('HQ') && Math.abs(hit.point.x)>.16 ? hit.point.x < 0 ? 'C' : 'D' : undefined;
           handlers.onPieceDrop?.(drag.from, to, lane);
         }
         return;
@@ -464,6 +486,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     canvas.removeEventListener('pointerdown', down, true); canvas.removeEventListener('pointermove', movePointer);
     canvas.removeEventListener('pointerup', up, true); canvas.removeEventListener('pointercancel', cancelPointer, true);
     canvas.removeEventListener('pointerleave',leavePointer);
+    canvas.removeEventListener('lostpointercapture',lostPointer);
     controls.removeEventListener('change', requestDraw); controls.dispose();
     geometries.forEach(value => value.dispose()); materials.forEach(value => value.dispose()); textures.forEach(value => value.dispose());
     scene.clear(); labelCache.clear(); backend.dispose(); canvas.remove();
@@ -590,7 +613,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     const pathShape = geometry(new THREE.BoxGeometry(0.12, 0.04, 6));
     const scan = new THREE.MeshBasicMaterial({color:'#bce8ef',transparent:true,opacity:.6}); materials.add(scan);
     scene.add(fxGroup);
-    const impact = impactKit(geometries, materials);
+    let impact: ReturnType<typeof impactKit> | undefined;
     const light = new THREE.PointLight('#ffeeab', 0, 3.6, 2);
     scene.add(units, overlays, light);
     function update(next: BattlefieldViewState) {
@@ -627,12 +650,17 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
       const moving = new THREE.Group();
       const guard = new THREE.Group();
       // Hold both visible participants until contact, even if neither survives.
-      const cast = cue && transition && movingPiece && defender
-        ? [...state.pieces.filter(p => p.position !== transition.to), {...movingPiece, position:transition.to}, defender]
+      // Use the terminal view for a survivor: the last opposing piece must
+      // not remain cloaked after disclosure. The cue still uses the prior view.
+      const survivor = cue && next.finished && transition ? next.pieces.find(p => p.position === transition.to) : undefined;
+      const guardPiece = survivor && survivor.owner === defender?.owner ? survivor : defender;
+      const cast = cue && transition && movingPiece && guardPiece
+        ? [...state.pieces.filter(p => p.position !== transition.to),
+          survivor && survivor.owner === movingPiece.owner ? survivor : {...movingPiece, position:transition.to}, guardPiece]
         : state.pieces;
       for (const piece of cast) {
         const { x, z } = sitePoint(piece.position), own = piece.owner === state.viewer;
-        const parent = cue && piece === defender ? guard :
+        const parent = cue && piece === guardPiece ? guard :
           transition && movingPiece && piece.position === transition.to && piece.owner === movingPiece.owner ? moving : units;
         const group = new THREE.Group(); parent.add(group);
         const selectedPiece = own && piece.position === state.interaction.selectedSite;
@@ -746,6 +774,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
         if (next.freshVictory) { canvas.dataset.ceremony='decisive-replay'; setCamera('last'); }
         if (cue) {
           const spot = new THREE.Vector3(to.x,.16,to.z);
+          impact ??= impactKit(geometries, materials);
           const show = impact.begin(fxGroup, cue, state.quality ?? 'standard', spot, direction);
           light.color.set(cue.color);
           light.position.set(to.x,1.12,to.z);
@@ -932,6 +961,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     canvas.addEventListener('pointerdown', down, true); canvas.addEventListener('pointermove', movePointer);
     canvas.addEventListener('pointerup', up, true); canvas.addEventListener('pointercancel', cancelPointer, true);
     canvas.addEventListener('pointerleave',leavePointer);
+    canvas.addEventListener('lostpointercapture',lostPointer);
     canvas.style.touchAction = 'none'; // Own-piece touch drag stays captured; blank-area touch scrolls the page.
     controls.addEventListener('change', requestDraw);
     document.addEventListener('visibilitychange', visibility); reducedMotion.addEventListener?.('change',visibility);

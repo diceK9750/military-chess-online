@@ -330,3 +330,18 @@ test.each(['ATTACKER','DEFENDER','MUTUAL'] as const)('live %s settles to the rec
   (backend.render.mock.calls.at(-1)![0] as Object3D).traverse(o=>{if(o.userData.actorSheet)present.push(o.userData.actorSheet);});
   expect(present).toEqual(outcome==='MUTUAL'?[]:outcome==='ATTACKER'?['engineer']:['unknown']);
 });
+
+test.each([1,2] as const)('a surviving opponent is revealed on finishing contact (attacker P%s)', async actor=>{
+  const initial:BattlefieldViewState={...view(),pieces:[view().pieces[0],{position:'B5',owner:2,unknown:true}]};
+  const failed=vi.fn();
+  renderer=await createBattlefield(host(),initial,failed,{onSiteSelect:vi.fn(),onLaneSelect:vi.fn()});
+  draw();
+  const to=actor===1?'B5':'B4';
+  renderer.update({...initial,moveCount:1,finished:true,playerTurn:null,lastMove:{from:actor===1?'B4':'B5',to,actor},
+    battleSite:to,battleOutcome:actor===1?'DEFENDER':'ATTACKER',pieces:[{owner:2,position:to,unknown:false,type:'spy'}]});
+  renderer.skip!();draw();
+  expect(failed).not.toHaveBeenCalled();
+  const present:string[]=[];
+  (backend.render.mock.calls.at(-1)![0] as Object3D).traverse(o=>{if(o.userData.actorSheet)present.push(o.userData.actorSheet);});
+  expect(present).toEqual(['spy']);
+});

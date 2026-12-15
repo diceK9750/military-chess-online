@@ -72,16 +72,15 @@ export function fullCameraDistance(aspect: number, top = false): number {
  * Straight-down framing of the whole board. `topInset` is the fraction of the canvas height covered by
  * HTML overlays along the top edge (HQ chips, last-move bar); the board is fitted and centred below them.
  */
-export function topDownFrame(aspect: number, viewer: Player, topInset = 0): { position: [number, number, number]; target: [number, number, number] } {
+export function topDownFrame(aspect: number, viewer: Player, topInset = 0, focus = false): { position: [number, number, number]; target: [number, number, number] } {
   const safeAspect = Math.max(.15, Number.isFinite(aspect) ? aspect : 1), inset = Math.max(0, Math.min(.35, topInset));
   const top = .97 - 2 * inset, bottom = -.97, center = (top + bottom) / 2, half = (top - bottom) / 2;
-  const camera = new PerspectiveCamera(42, safeAspect, .1, 100), tan = Math.tan(21 * Math.PI / 180);
-  let height = 34;
-  for (let candidate = 6; candidate <= 34; candidate += .05) {
-    camera.position.set(0, candidate, .001); camera.lookAt(0, .25, 0); camera.updateMatrixWorld();
-    const fits = [-3.65, 3.65].every(x => [-4.7, 4.7].every(z => { const p = new Vector3(x, .4, z).project(camera); return Math.abs(p.x) <= .96 && Math.abs(p.y) <= half; }));
-    if (fits) { height = candidate; break; }
-  }
+  // Fit the playable tiles rather than the decorative rim in board focus.
+  // The .001 camera offset has a subpixel effect. Leave the old .05 world-unit safety step.
+  const tan = Math.tan(21 * Math.PI / 180);
+  const horizontal = (focus ? 3.13 : 3.65) / (.96 * safeAspect);
+  const vertical = (focus ? 4.13 : 4.7) / half;
+  const height = Math.min(34,Math.max(6, Math.ceil((.4 + Math.max(horizontal,vertical)/tan)*20)/20));
   const side = viewer === 1 ? 1 : -1, shift = side * center * (height - .4) * tan;
   return { position: [0, height, shift + side * .001], target: [0, .25, shift] };
 }
