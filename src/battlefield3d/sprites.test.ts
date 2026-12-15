@@ -47,7 +47,7 @@ test('travel is longer than the old hop, eased, and settles at the destination',
 });
 
 test('retimed loops use only source cells, skip the observed seams and return home', () => {
-  for (const sheet of ['colonel','lieutenant','engineer'] as const) {
+  for (const sheet of ['colonel','lieutenant','engineer','captain'] as const) {
     let elapsed=0;
     for(const [cell,ms] of IDLE_EDITS[sheet]!) {
       expect(cell).toBeLessThan(SPRITE_SHEETS[sheet].durations.length);
@@ -56,11 +56,19 @@ test('retimed loops use only source cells, skip the observed seams and return ho
       if(sheet==='lieutenant') expect([3,9]).not.toContain(cell);
       if(sheet==='engineer') {
         expect(cell).not.toBe(9);
-        expect([0,12,13,14,15]).toContain(cell);
+        expect([0,1,2]).toContain(cell);
       }
       if(sheet==='colonel') expect(cell).toBeLessThan(3);
+      if(sheet==='captain') expect(cell).toBeLessThan(5);
       expect(ms).toBeGreaterThan(100);
       elapsed+=ms;
+    }
+    const cells = IDLE_EDITS[sheet]!.map(([cell])=>cell);
+    expect(new Set(cells).size).toBeGreaterThanOrEqual(3);
+    const total = SPRITE_SHEETS[sheet].durations.length;
+    for (let i=0;i<cells.length;i++) {
+      const step = Math.abs(cells[i]-cells[(i+1)%cells.length]);
+      expect(Math.min(step,total-step)).toBe(1);
     }
     expect(spriteFrame(sheet,elapsed)).toBe(0);
   }

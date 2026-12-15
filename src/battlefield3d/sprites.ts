@@ -23,9 +23,11 @@ export function spriteUrl(sheet: SpriteSheetKey, base = import.meta.env.BASE_URL
 // Use continuous runs of original cells. The colonel steadies his hand before the
 // composite breaks. The engineer checks his tool without crossing a doubled glove.
 // The lieutenant settles at centre between the two shallow glances.
+// End the captain’s inspection before his arm and stance jump.
 export const IDLE_EDITS: Partial<Record<SpriteSheetKey, readonly (readonly [number, number])[]>> = {
   lieutenant: [[0,1250],[1,235],[2,580],[1,240],[0,960],[11,230],[10,520],[11,245]],
-  engineer: [[0,1120],[15,210],[14,165],[13,180],[12,520],[13,250],[14,230],[15,210]],
+  engineer: [[0,1450],[1,180],[2,580],[1,210]],
+  captain: [[0,1380],[1,135],[2,145],[3,155],[4,530],[3,155],[2,145],[1,140]],
   colonel: [[0,1430],[1,230],[2,710],[1,275]],
 };
 const timelines = new Map<SpriteSheetKey, {ends:number[]; cells:number[]; duration:number}>();
