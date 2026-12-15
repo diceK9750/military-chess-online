@@ -5,7 +5,7 @@ import { identity } from './identity';
 import { PIECE_TYPES } from '../game/pieces';
 const mock = vi.hoisted(() => ({ gl: vi.fn(), gpu: vi.fn(), init: vi.fn(), dispose: vi.fn(), force: vi.fn() }));
 vi.mock('three', () => ({ WebGLRenderer: class { dispose = mock.dispose; forceContextLoss = mock.force; constructor() { mock.gl(); } } }));
-vi.mock('three/webgpu', () => ({ WebGPURenderer: class { backend = { isWebGPUBackend: true }; init = mock.init; dispose = mock.dispose; constructor() { mock.gpu(); } } }));
+vi.mock('three/webgpu', () => ({ WebGPURenderer: class { backend = { isWebGPUBackend: true }; info = {createTexture:vi.fn()}; init = mock.init; dispose = mock.dispose; constructor() { mock.gpu(); } } }));
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); Reflect.deleteProperty(navigator, 'gpu'); });
 function gl() { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as WebGL2RenderingContext); }
 test('WebGPU initializes before use and is preferred', async () => {
@@ -25,4 +25,21 @@ test('every hidden enemy has the same silhouette even when malicious type fields
   const hidden = { owner: 2 as const, position: 'B5' as const, unknown: true as const };
   for (const type of PIECE_TYPES) { const altered = { ...hidden, type }; expect(identity(altered)).toEqual({ rank: 0, equipment: 'soldier' }); }
   expect(new Set(PIECE_TYPES.map(type => JSON.stringify(identity({ owner: 1, position: 'B1', unknown: false, type })))).size).toBe(16);
+});
+test('shared WebGPU lighting remains valid across concurrent views, then releases once', async () => {
+  Object.defineProperty(navigator,'gpu',{value:{requestAdapter:async()=>({})},configurable:true});
+  const a=await createBackend(vi.fn()), b=await createBackend(vi.fn());
+  const lut={name:'DFG_LUT',dispose:vi.fn()}, other={name:'piece',dispose:vi.fn()};
+  for(const view of [a,b]){
+    const {info}=view.engine as typeof view.engine & {info:{createTexture(texture:typeof lut):void}};
+    info.createTexture(other);
+    info.createTexture(lut);
+    info.createTexture(lut);
+  }
+  a.dispose(); a.dispose();
+  expect(lut.dispose).not.toHaveBeenCalled();
+  b.dispose(); b.dispose();
+  expect(lut.dispose).toHaveBeenCalledOnce();
+  expect(other.dispose).not.toHaveBeenCalled();
+  expect(mock.dispose).toHaveBeenCalledTimes(2);
 });

@@ -1,5 +1,5 @@
 import { WebGLRenderer } from 'three';
-import type { Camera, Object3D } from 'three';
+import type { Camera, Object3D, Texture } from 'three';
 
 export interface RenderEngine {
   setPixelRatio(ratio: number): void;
@@ -9,6 +9,34 @@ export interface RenderEngine {
   dispose(): void;
 }
 export interface RenderBackend { engine: RenderEngine; canvas: HTMLCanvasElement; kind: 'webgpu' | 'webgl2'; dispose(): void }
+
+// Three r186 caches the lighting lookup texture at module scope. Its dispose
+// listeners retain every WebGPU renderer, including after device destruction.
+// Observe allocations on this renderer only. Release the shared texture when
+// no other view uses it, just before the last renderer tears down its caches.
+const lightingUsers = new WeakMap<Texture, number>();
+function trackLighting(info: {createTexture(texture:Texture):void}) {
+  let lut: Texture | undefined;
+  if (!info?.createTexture) return () => {};
+  const create = info.createTexture;
+  info.createTexture = function(texture) {
+    create.call(this, texture);
+    if (!lut && texture.name === 'DFG_LUT') {
+      lut = texture;
+      lightingUsers.set(lut, (lightingUsers.get(lut) ?? 0) + 1);
+    }
+  };
+  return () => {
+    info.createTexture = create;
+    if (!lut) return;
+    const count = lightingUsers.get(lut) ?? 1;
+    if (count > 1) lightingUsers.set(lut, count - 1);
+    else {
+      lightingUsers.delete(lut);
+      lut.dispose();
+    }
+  };
+}
 
 /** No game data crosses this boundary. A failed GPU attempt uses a fresh WebGL canvas. */
 export async function createBackend(onFailure: () => void, forceWebGL = false): Promise<RenderBackend> {
@@ -24,9 +52,14 @@ export async function createBackend(onFailure: () => void, forceWebGL = false): 
       // Three can internally choose GL; keep the established GL renderer in that case.
       if (!(gpu.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend) throw new Error('GPU unavailable');
       let disposed = false;
+      const releaseShared = trackLighting(gpu.info);
       gpu.onDeviceLost = () => { if (!disposed) onFailure(); };
       gpu.onError = () => { if (!disposed) onFailure(); };
-      return { engine: gpu, canvas, kind: 'webgpu', dispose: () => { disposed = true; gpu!.dispose(); } };
+      return { engine: gpu, canvas, kind: 'webgpu', dispose: () => {
+        if (disposed) return;
+        disposed = true;
+        try { releaseShared(); } finally { void gpu!.dispose(); }
+      } };
     } catch { try { gpu?.dispose(); } catch { /* Failed initialization owns no usable scene. */ } }
   }
   const canvas = document.createElement('canvas');
