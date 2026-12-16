@@ -1,0 +1,51 @@
+.bgm-controls .march-option {width:auto;min-height:38px;padding:4px 5px;border-radius:5px;border:1px solid #ba9964;background:#183639;color:#fff0c9;font:600 12px system-ui}
+.bgm-controls .march-option:disabled {opacity:1}
+@media(max-width:560px){.bgm-controls .march-option{min-height:44px}}
+.triumph-rays {position:absolute;inset:-68px 0;pointer-events:none;background:repeating-conic-gradient(from 0deg,#fbd07545 0 4deg,transparent 6deg 18deg);mask-image:radial-gradient(ellipse at center,transparent 12%,black 43%,transparent 68%);animation:triumph 2.5s ease-out both}
+@keyframes triumph {from{transform:scale(.5) rotate(-14deg);opacity:0}40%{opacity:1}to{transform:scale(1.4) rotate(8deg);opacity:0}}
+.muster button.war-entry,.war-banner,.war-room nav,.challenge-level,.certainty {
+  display:flex;align-items:center;justify-content:space-between;gap:8px
+}
+.muster button.war-entry {width:100%;min-height:44px;margin-top:9px;padding:8px 15px;border:1px solid #caa065;color:#ffe5ab;background:linear-gradient(105deg,#163d3c,#112627ed);font-family:var(--mincho)}
+.war-entry span {font:600 13px/1.4 system-ui}
+.war-room {max-width:1020px;margin:auto;padding:clamp(14px,3vw,34px);background:radial-gradient(ellipse at top left,#245250,#102a2b 66%);color:#fff3d8;border-radius:12px;border:1px solid #937440;box-shadow:inset 0 0 0 4px #112c2d,inset 0 0 0 5px #d6ae6d66}
+.war-banner h1,.operation-grid strong {font:800 clamp(25px,4vw,36px)/1.3 var(--mincho);color:inherit;margin:.12em 0;letter-spacing:.09em}
+.war-room p,.war-room footer,.war-room small {font-size:13px;line-height:1.6;color:#e4d4b7;margin:10px 0}
+.war-room button {background:#0e2426;color:inherit;border:1px solid #a79369;border-radius:5px;min-height:44px}
+.war-room nav {margin:14px 0}
+.war-room nav button {flex:1}
+.war-room button[aria-pressed=true],.war-room .resume-order {background:#f5db9d;color:#302311}
+.war-room .resume-order {width:100%}
+.operation-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:10px}
+.operation-grid button {position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:left;padding:14px 18px;background:linear-gradient(110deg,#fff3d5,#e6d5ac);color:#322619;border-left:5px solid #ac4a2a;box-shadow:0 3px 6px #0002}
+.operation-grid button:hover,.war-entry:hover {filter:brightness(1.09)}
+.operation-grid small {margin:0;color:#735024;font-weight:700}
+.operation-grid strong {font-size:22px}
+.operation-grid span {font-size:14px;line-height:1.5;font-weight:500}
+.operation-grid b {margin-top:auto;padding-top:3px;color:#86301c;font-size:14px}
+.challenge-level {justify-content:flex-start;margin-bottom:12px}
+.intel-signal {position:absolute;z-index:5;left:50%;top:49%;transform:translate(-50%,-50%);background:#123b36f7;color:#fff3cd;border:1px solid #f8cf7c;pointer-events:none;padding:6px 12px;width:max-content;max-width:96%;text-align:center;font:700 13px/1.5 system-ui;box-shadow:0 5px 12px #0003;border-radius:30px;animation:brief-signal 3s both}
+@keyframes brief-signal {0%{opacity:0}10%,80%{opacity:1}100%{opacity:0;visibility:hidden}}
+.field-map button[data-trail] {position:relative;box-shadow:inset 0 0 0 3px #ffbb42}
+.field-map button[data-trail]::after {content:attr(data-trail);position:absolute;top:-2px;right:-2px;background:#ffda7a;color:#342514;min-width:15px;font-size:12px;line-height:16px;border-radius:50%}
+.certainty {justify-content:flex-start;flex-wrap:wrap;font-size:13px}
+.notebook .certainty button {padding:4px 10px;min-width:42px}
+.intel-brief,.dispatch-note,.study {background:#153c39;color:#fff2d4;padding:10px 12px;border-radius:6px;font-size:14px;line-height:1.55}
+.notebook .study {margin-block:10px}
+.notebook .study p,.notebook .study small {color:inherit;margin-block:6px;display:block}
+.study-picks,.study-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:6px;margin-block:8px}
+.notebook .study-picks button {font-size:13px;line-height:1.5;padding:6px 8px;text-align:left;background:#fae7b5;color:#42301a}
+.notebook .study summary {color:#ffe0a5;cursor:pointer;padding:6px 0}
+.notebook .field-order button{padding-inline:3px}
+@media (prefers-reduced-motion:no-preference) {
+ .debrief-row[data-origin] {animation:report-in .28s backwards}
+ .result-crest[data-honor] {animation:crest-in 1.2s both}
+ @keyframes report-in {from{opacity:0;transform:translateY(6px)}}
+ @keyframes crest-in {0%{opacity:0;letter-spacing:.25em}60%{text-shadow:0 0 14px #ffcc65;opacity:1}}
+}
+@media(max-width:540px){
+ .war-banner small {font-size:10px}.war-entry span{font-size:12px}
+ .war-room p {font-size:12px}.operation-grid button{padding:11px 14px}
+ .operation-grid strong{font-size:20px}.operation-grid b{position:absolute;right:12px;top:9px;font-size:12px}
+ .certainty{gap:5px}.study-grid{grid-template-columns:1fr 1fr;font-size:12px}
+}

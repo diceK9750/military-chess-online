@@ -6,8 +6,13 @@ const voices:Readonly<Record<SoundCue,{frequency:number;duration:number;wave:Osc
 /** Audio is created/resumed only by the explicit settings gesture; failures are optional and silent. */
 export async function enableSound(value:boolean):Promise<boolean> {
   enabled=false;
-  if(!value){try{await context?.suspend();}catch{/* Optional. */}return false;}
-  try { context??=new AudioContext();await context.resume();enabled=true;return true; }catch{return false;}
+  if(!value){
+    const previous=context;context=null;
+    try{await previous?.suspend();}catch{/* Already stopped. */}
+    try{await previous?.close();}catch{/* Never reuse a suspended cue. */}
+    return false;
+  }
+  try { const request=context??=new AudioContext();await request.resume();if(context!==request)return false;enabled=true;return true; }catch{return false;}
 }
 export function playCue(cue:SoundCue) {
   if(!enabled||!context||context.state!=='running')return;
@@ -17,7 +22,7 @@ export function playCue(cue:SoundCue) {
     osc.connect(gain);gain.connect(context.destination);osc.start(now);osc.stop(now+voice.duration);osc.onended=()=>{osc.disconnect();gain.disconnect();};
   }catch{/* Never affect game transitions. */}
 }
-/** A short, bounded two-voice accent at the visual contact frame. */
+/** A short, bounded three-voice accent at the visual contact frame. */
 export function playContact(cue: Duel) {
   const audio = context;
   if (!enabled || !audio || audio.state !== 'running') return;
@@ -39,6 +44,9 @@ export function playContact(cue: Duel) {
       cue.motif === 'ambush' || cue.defused ? 'sine' : 'triangle',0,heavy ? .32 : .18, cue.critical ? .054 : .04);
     const finish = cue.outcome === 'MUTUAL' ? 50 : cue.outcome === 'DEFENDER' ? 130 : 392;
     note(cue.defused ? 698 : heavy ? 93 : 210,finish,'sine',.072,cue.critical ? .24 : .14,.027);
+    const tail=cue.outcome==='MUTUAL'?.5:cue.outcome==='DEFENDER'?.75:1.5;
+    note(cue.pitch*tail, cue.pitch*tail*(cue.motif==='standard'?1.33:1.01),
+      cue.rings===3?'triangle':'sine',.14,cue.critical?.28:.13,.019);
   } catch { /* Optional audio cannot interrupt the renderer. */ }
 }
 export function closeSound(){enabled=false;void context?.close().catch(()=>{});context=null;}

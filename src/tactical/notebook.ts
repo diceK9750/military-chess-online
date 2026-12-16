@@ -4,9 +4,11 @@ import type { Site, PieceType } from '../game/types';
 import type { TacticalView } from '../intelligence/public';
 import type { Track } from './tracks';
 
-export const ORDERS = { danger:'危険', watch:'警戒', decoy:'陽動' };
+export const ORDERS = { danger:'危険', watch:'警戒', decoy:'陽動', lure:'囮' };
 export type Order = keyof typeof ORDERS;
-export type Note = { guess: PieceType | ''; star: boolean; text: string };
+export const confidence=['低','中','高'] as const;
+type Confidence=typeof confidence[number];
+export type Note = { confidence?:Confidence; trail?:{ply:number;type:PieceType;level?:Confidence}[]; guess: PieceType | ''; star: boolean; text: string };
 export interface Book {
   notes: Partial<Record<Site, Note>>;
   orders: Partial<Record<Site, Order>>;
@@ -24,10 +26,13 @@ function signature(view:TacticalView, count:number) {
   return [view.side,view.ownInitial.map(p=>p.position+p.type).sort().join(','),
     ...moves.map(e=>[e.actor,e.move.from,e.move.to,e.move.lane,e.battle].join('/'))].join('|');
 }
-function validNote(value:unknown): value is Note {
+function validNote(value:unknown,ply:number): value is Note {
   if (!value || typeof value !== 'object') return false;
   const note=value as Note;
   return (note.guess==='' || PIECE_TYPES.includes(note.guess)) && typeof note.star==='boolean' &&
+    (note.confidence===undefined||confidence.includes(note.confidence)) &&
+    (note.trail===undefined||(Array.isArray(note.trail)&&note.trail.length<=16&&note.trail.every(v=>
+      v&&Number.isSafeInteger(v.ply)&&v.ply>=0&&v.ply<=ply&&PIECE_TYPES.includes(v.type)&&(v.level===undefined||confidence.includes(v.level))))) &&
     typeof note.text==='string' && note.text.length<=80;
 }
 const invalid = '作戦帳を復元できません。元の記録は保護しています。';
@@ -46,8 +51,8 @@ export function loadBook(id:string|undefined,view:TacticalView): {book:Book; war
     const book=emptyBook();
     book.visible=data.visible;
     for(const [origin,n] of Object.entries(data.notes)) {
-      if (!isSite(origin) || !territory(view.side===1?2:1).includes(origin) || !validNote(n)) return fallback(invalid);
-      if (hasNote(n)) book.notes[origin]={text:n.text,guess:n.guess,star:n.star};
+      if (!isSite(origin) || !territory(view.side===1?2:1).includes(origin) || !validNote(n,data.ply)) return fallback(invalid);
+      if (hasNote(n)) book.notes[origin]={text:n.text,guess:n.guess,star:n.star,confidence:n.confidence,trail:n.trail?.map(({ply,type,level})=>({ply,type,level}))};
     }
     for(const [site,order] of Object.entries(data.orders)) {
       if (!isSite(site) || typeof order!=='string' || !Object.hasOwn(ORDERS,order)) return fallback(invalid);
@@ -74,7 +79,7 @@ export function planAt(book:Book,live:ReadonlyMap<Site,Track>,site:Site) {
   return [note?.star&&'★重要',note?.guess&&PIECES[note.guess].label+'？',note?.text,order&&ORDERS[order]].filter(Boolean).join(' · ');
 }
 
-export type Badge = { site: Site; symbol: '★'|'筆'|'危'|'警'|'誘' };
+export type Badge = { site: Site; symbol: '★'|'筆'|'危'|'警'|'誘'|'囮' };
 export function badges(book:Book,live:ReadonlyMap<Site,Track>) {
   const marks:Badge[]=[];
   if (!book.visible) return marks;
@@ -83,7 +88,7 @@ export function badges(book:Book,live:ReadonlyMap<Site,Track>) {
     if(n) marks.push({site,symbol:n.star?'★':'筆'});
   }
   for (const [site,kind] of Object.entries(book.orders)) {
-    if (isSite(site) && kind) marks.push({site,symbol:kind==='danger'?'危':kind==='watch'?'警':'誘'});
+    if (isSite(site) && kind) marks.push({site,symbol:kind==='danger'?'危':kind==='watch'?'警':kind==='lure'?'囮':'誘'});
   }
   return marks;
 }

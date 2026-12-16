@@ -14,11 +14,11 @@ const chapterIcons:Record<string,string>={開戦:'⚑',序盤:'➜',初接触:'�
 const outcomeText={ATTACKER:'攻撃側勝利',DEFENDER:'防御側勝利',MUTUAL:'相打ち'};
 const reasons={HQ_CAPTURE:'司令部占領',CAPTURERS_ELIMINATED:'片側の占領可能駒全滅',BOTH_CAPTURERS_ELIMINATED:'双方の占領可能駒全滅',NO_LEGAL_MOVES_BOTH:'双方合法手なし',FIFTY_NONCOMBAT_MOVES:'非戦闘50手'};
 
-export function Chronicle({ game, initial, onClose, onSave, onTitle, recordedAt }: { game: GameState; initial: { readonly p1: readonly Piece[]; readonly p2: readonly Piece[] }; onClose(): void; onSave?(): void; onTitle?(): void; /** ISO time the match was recorded, for the broadcast date caption. */ recordedAt?: string }) {
+export function Chronicle({ startAt=0, game, initial, onClose, onSave, onTitle, recordedAt }: { startAt?:number; game: GameState; initial: { readonly p1: readonly Piece[]; readonly p2: readonly Piece[] }; onClose(): void; onSave?(): void; onTitle?(): void; /** ISO time the match was recorded, for the broadcast date caption. */ recordedAt?: string }) {
  const recording=useMemo(()=>{try{const frames=chronicleFrames(game,initial);return {frames,...chronicleStory(frames)};}catch{return null;}},[game,initial]);
  const mobile=useMobileScreen();
  const renderCompletion=useRef({index:-1,ready:false,due:false});
- const [index,setIndex]=useState(0),[playing,setPlaying]=useState(false),[speed,setSpeed]=useState(1),[fallback,setFallback]=useState(false),[intro,setIntro]=useState(true),[chapterOverride,setChapterOverride]=useState<string|null>(null);
+ const [index,setIndex]=useState(startAt),[playing,setPlaying]=useState(startAt>0),[speed,setSpeed]=useState(1),[fallback,setFallback]=useState(false),[intro,setIntro]=useState(startAt===0),[chapterOverride,setChapterOverride]=useState<string|null>(null);
  if(renderCompletion.current.index!==index)renderCompletion.current={index,ready:false,due:false};
  useEffect(()=>{if(!intro)return;const timer=setTimeout(()=>setIntro(false),2500);return()=>clearTimeout(timer);},[intro]);
   const playbackClock=useRef<{index:number;speed:number;elapsed:number;startedAt:number|null;schedule:CinemaPlaybackSchedule}>({index:-1,speed:1,elapsed:0,startedAt:null,schedule:{march:0,clash:0,exit:0,duration:0,tail:0}});

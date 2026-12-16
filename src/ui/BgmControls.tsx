@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AUDIO_DUCK_EVENT } from './sound';
+import { march, phaseEvent } from '../strategic/march';
 export const AUDIO_SETTINGS_KEY = 'military-chess-audio-v1';
 type Settings = { enabled: boolean; volume: number };
 function readSettings(): Settings {
@@ -15,6 +16,14 @@ export function BgmControls() {
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState('');
   const audio = useRef<HTMLAudioElement>(null);
+  const [military,select]=useState(false);
+  const [phase,setPhase]=useState(0);
+  const mood=useRef(0), stop=useRef<(()=>void)|null>(null);
+  useEffect(()=>{
+    const update=(e:Event)=>{const v=(e as CustomEvent).detail;if([0,1,2].includes(v)){mood.current=v;setPhase(v);}};
+    window.addEventListener(phaseEvent,update);
+    return ()=>window.removeEventListener(phaseEvent,update);
+  },[]);
   const request = useRef(0);
   const volume=useRef(settings.volume),ducked=useRef(false);
   volume.current=settings.volume;
@@ -30,13 +39,29 @@ export function BgmControls() {
   },[]);
   useEffect(() => {
     const element = audio.current;
-    return () => { request.current++; element?.pause(); };
+    return () => { request.current++; element?.pause();stop.current?.();stop.current=null; };
   }, []);
   async function toggle() {
     const element = audio.current!;
     const id = ++request.current;
     setError('');
-    if (playing || pending) { setPending(false); element.pause(); setPlaying(false); setSettings(value => ({ ...value, enabled: false })); return; }
+    if (playing || pending) { setPending(false); stop.current?.();stop.current=null;element.pause(); setPlaying(false); setSettings(value => ({ ...value, enabled: false })); return; }
+    if(military){
+      setPending(true);
+      try{
+        const ctx=new AudioContext();
+        let release:(()=>void)|undefined;
+        stop.current=()=>{release?.();void ctx.close().catch(()=>{});};
+        await ctx.resume();
+        if(id!==request.current)return;
+        release=march(ctx,()=>volume.current*(ducked.current?.25:1),()=>mood.current);
+        setPlaying(true);setPending(false);setSettings(value=>({...value,enabled:true}));
+      } catch {
+        if(id!==request.current)return;
+        stop.current?.();stop.current=null;setPending(false);setError('軍楽を再生できません。');
+      }
+      return;
+    }
     // Even a saved ON preference requires an explicit gesture after each page load.
     if (!element.getAttribute('src')) element.src = `${import.meta.env.BASE_URL}audio/shenyang.mp3`;
     element.volume = settings.volume;
@@ -50,6 +75,11 @@ export function BgmControls() {
   return <div className="bgm-controls" aria-label="BGM設定">
     <audio ref={audio} loop preload="none" onError={() => { request.current++; setPending(false); setPlaying(false); setError('BGMを読み込めません。対局は続けられます。'); }} />
     <button className="secondary" aria-pressed={playing} onClick={() => void toggle()}>{pending ? 'BGM 読込中・停止' : playing ? 'BGM OFFにする' : settings.enabled ? 'BGM 再生' : 'BGM ONにする'}</button>
+    <select className="march-option" aria-label="曲を選択（停止中のみ）" disabled={playing||pending} value={military?'march':'standard'}
+      onChange={e=>select(e.target.value==='march')}>
+      <option value="standard">標準曲</option>
+      <option value="march">{military?'軍楽 · '+['行軍','交戦','決戦'][phase]:'軍楽'}</option>
+    </select>
     <label>BGM音量 <input aria-label="BGM音量" type="range" min="0" max="100" step="5" value={Math.round(settings.volume * 100)} onChange={event => setSettings(value => ({ ...value, volume: Number(event.target.value) / 100 }))} /></label>
     {error && <span role="status">{error}</span>}
   </div>;

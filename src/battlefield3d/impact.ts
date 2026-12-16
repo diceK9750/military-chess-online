@@ -34,6 +34,8 @@ export function impactKit(geometries: Set<THREE.BufferGeometry>, materials: Set<
   const sparks = Array.from({length:qualityProfile('high').particles}, (_, i) => part(dart, i % 3 === 1 ? dust : edge));
   const lines = [part(dart, trails), part(dart, trails), part(dart, edge)];
   const stamp = [part(crescent, crest), part(crescent, crest)];
+  // A second, staggered silhouette drawn from the same pooled geometry.
+  const pennants = Array.from({length:6},()=>part(dart, trails));
   const core = part(dart, edge);
   function begin(parent: THREE.Group, cue: Duel, quality: Quality, point: THREE.Vector3, direction: THREE.Vector3) {
     const {motif, outcome, critical, rings, defused} = cue;
@@ -84,6 +86,30 @@ export function impactKit(geometries: Set<THREE.BufferGeometry>, materials: Set<
         o.scale.set(r, motif === 'line' ? r*.77 : r, 1);
         o.position.set(0, .14 + i*.025 + (motif === 'standard' ? t*.95 : 0), 0);
         o.rotation.set(-Math.PI/2, 0, (i%2 ? -1 : 1)*(scan ? march * Math.PI : t*2.2) + i*2);
+      });
+      // Gold fan, officer chevrons, edged arcs and equipment-specific wakes.
+      const beat=Math.sin(Math.PI*clamp(contact*1.25));
+      trails.opacity=Math.max(trails.opacity,beat*.91);
+      pennants.forEach((o,i)=>{
+        o.visible=beat>.02 && i<(motif==='sun'||motif==='line'||motif==='arc'?2*rings:6);
+        if(!o.visible)return;
+        const side=i%2?1:-1, tier=Math.floor(i/2), arc=side*(.24+tier*.37);
+        let x=side*(.18+tier*.13), y=.36+beat*.25,z=reach*.63,roll=0,tilt=0;
+        switch(motif){
+          case 'sun': roll=arc; x=Math.sin(arc)*reach; y=.34+Math.cos(arc)*reach;z=0;break;
+          case 'line': x=side*.28;y=.24+beat*.64;z=(tier-1)*.36;roll=side*.78;break;
+          case 'arc': roll=arc+contact*4;x=Math.sin(roll)*.7;z=Math.cos(roll)*.7;tilt=1.4;break;
+          case 'dive': x*=2;z=-tier*.31+reach;tilt=-1.24;break;
+          case 'shell': x*=reach*1.8;z=tier*.2;roll=arc*1.3;break;
+          case 'blast': y+=tier*.27*beat;roll=arc*.63;z=0;break;
+          case 'probe': y=.21;z=tier*.33-.48;tilt=Math.PI/2;break;
+          case 'charge': z=reach-tier*.33;tilt=1.32;x=side*.22;break;
+          case 'ambush': x=side*(reach-.5);roll=side*.85;z=tier*.09;break;
+          case 'standard': y+=tier*.26;roll=side*1.2;z=0;break;
+          default:o.visible=false;return;
+        }
+        o.position.set(x,y,z);o.rotation.set(tilt,0,-roll);
+        o.scale.set(.062*beat,(.32+tier*.035)*beat*strength,.06*beat);
       });
       core.visible = flash > .01;
       edge.opacity = (1-contact*.84) * (1-exit);

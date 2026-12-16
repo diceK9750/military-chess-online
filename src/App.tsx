@@ -2,7 +2,7 @@ import { OptionalPanel } from './ui/OptionalPanel';
 import { TitleScene } from './ui/TitleScene';
 import { BgmControls } from './ui/BgmControls';
 import { SoundControls } from './ui/SoundControls';
-import { lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import type { Difficulty } from './cpu/strategy';
 import { scenario } from './dev/fixtures';
 import { generateFormationPlacement } from './formation/templates';
@@ -15,7 +15,9 @@ import { Setup } from './ui/Setup';
 import {useVisualViewport,useMobileScreen} from './battlefield3d/viewport';
 
 const FieldGuide=lazy(()=>import('./ui/FieldGuide').then(m=>({default:m.FieldGuide})));
-type Screen = 'catalog' | 'home' | 'list' | 'new' | 'local' | 'cpu-select' | 'cpu-setup' | 'cpu-game' | 'export' | 'import' | 'howto';
+const OperationsPage=lazy(()=>import('./strategic/WarRoom'));
+import './strategic/strategic.css';
+type Screen = 'operations' | 'catalog' | 'home' | 'list' | 'new' | 'local' | 'cpu-select' | 'cpu-setup' | 'cpu-game' | 'export' | 'import' | 'howto';
 
 export default function App() {
   useVisualViewport();
@@ -119,10 +121,12 @@ export default function App() {
     else activateMatch(next);
   }
 
-  const wideScreenClass = screen === 'cpu-game' || screen === 'local' && game !== null ? ' app-shell--playing' : screen === 'cpu-setup' || screen === 'local' && game === null ? ' app-shell--setup' : '';
+  const [sortie,setSortie]=useState(false);
+  const inAction=screen==='operations'&&sortie;
+  const wideScreenClass = inAction || screen === 'cpu-game' || screen === 'local' && game !== null ? ' app-shell--playing' : screen === 'cpu-setup' || screen === 'local' && game === null ? ' app-shell--setup' : '';
   useEffect(()=>setAudioOpen(!(mobile&&wideScreenClass)),[mobile,wideScreenClass]);
-  return <div className={`app-shell${wideScreenClass} screen-${screen}`}>
-    <header><button className="brand" onClick={() => setScreen('home')}><span aria-hidden="true" className="brand-mark"/><span>軍人将棋<small>MILITARY CHESS</small></span></button><details className="audio-menu" open={audioOpen} onToggle={e=>setAudioOpen(e.currentTarget.open)}><summary>音の設定</summary><div className="audio-controls" id="audio-controls"><BgmControls /><SoundControls /></div></details></header>
+  return <div className={`app-shell${wideScreenClass} screen-${inAction?'cpu-game':screen}`}>
+    <header><button className="brand" onClick={() => {setSortie(false);setScreen('home');}}><span aria-hidden="true" className="brand-mark"/><span>軍人将棋<small>MILITARY CHESS</small></span></button><details className="audio-menu" open={audioOpen} onToggle={e=>setAudioOpen(e.currentTarget.open)}><summary>音の設定</summary><div className="audio-controls" id="audio-controls"><BgmControls /><SoundControls /></div></details></header>
     <main ref={mainRef} tabIndex={-1}>
       {saveError && <p role="alert" className="save-error">{saveError}</p>}
       {screen === 'home' ? <>
@@ -133,6 +137,7 @@ export default function App() {
           <h1>軍人将棋<span>見えない陣形を、読み解く。</span></h1>
           <button ref={newButtonRef} className="primary home-primary" onClick={requestNewGame}>コンピューターと対戦 <span aria-hidden="true">→</span></button>
           <div className="home-save-actions"><button className="secondary" disabled={!match && !setup} onClick={continueCpuGame}>続きから</button><button ref={importButtonRef} className="secondary" onClick={() => { setPendingNew(false); setScreen('import'); }}>保存した対局を読み込む</button><button className="secondary" onClick={() => setScreen('howto')}>遊び方</button><button className="secondary" onClick={()=>setScreen('catalog')}>駒図鑑</button></div>
+          <button className="war-entry" onClick={()=>setScreen('operations')}><strong>作戦本部</strong><span>全7戦・敵将に挑む　→</span></button>
           {match && <p className="save-summary">保存日時：{new Date(match.savedAt).toLocaleString('ja-JP')}／{match.game.result ? '終局済み' : match.game.turn === 1 ? 'あなたの手番' : 'CPUの手番'}／{match.difficulty === 'easy' ? 'かんたん' : 'ふつう'}</p>}
           {!match && setup && <p className="save-summary">配置中の対局／保存日時：{new Date(setup.savedAt).toLocaleString('ja-JP')}／{setup.difficulty === 'easy' ? 'かんたん' : 'ふつう'}</p>}
           </div>
@@ -141,7 +146,7 @@ export default function App() {
         {pendingImport && <section ref={dialogRef} tabIndex={-1} className="save-confirm" role="dialog" aria-label="読み込みの確認" onKeyDown={event => { if (event.key === 'Escape') cancelImport(); }}><h2>現在の対局を置き換えますか？</h2><p>読み込んだ対局は検証済みです。置き換えるとブラウザ内の現在の対局は失われます。</p><div className="actions"><button className="primary" onClick={() => activateMatch(pendingImport)}>読み込んだ対局へ置き換える</button><button className="secondary" onClick={cancelImport}>キャンセル</button></div></section>}
 
         <details className="dev-entry"><summary>開発用・将来の機能</summary><section className="future"><h2>開発用の盤面検証</h2><p>架空の駒で操作を確認する開発用画面です。</p><button className="secondary" onClick={() => setScreen('local')}>開発用ローカル対局を開く</button></section><section className="future"><h2>オンライン対人戦（将来拡張）</h2><p>ログインと招待を使う対人戦は今後の開発対象です。</p><div className="actions"><button className="secondary" onClick={() => setScreen('list')}>対局一覧</button><button className="secondary" onClick={() => setScreen('new')}>新しい対局</button></div></section></details>
-      </> : screen === 'cpu-select' ? <section className="placeholder"><p className="eyebrow">対CPU戦 / 01</p><h1>難易度を選ぶ</h1><p>あなたの23枚を配置した後、先手を決めて対局を始めます。</p><div className="difficulty-grid"><button className="choice-card" onClick={() => newCpuGame('easy')}><strong>かんたん</strong><span>初めて遊ぶ人向け。合法な手から比較的ランダムに選びます。</span></button><button className="choice-card" onClick={() => newCpuGame('normal')}><strong>ふつう</strong><span>公開情報を使って、有利な手を考えます。</span></button></div><button className="secondary" onClick={() => setScreen('home')}>戻る</button></section>
+      </> : screen==='operations'?<Suspense fallback={<p>作戦準備中…</p>}><OperationsPage active={setSortie} exit={()=>setScreen('home')}/></Suspense> : screen === 'cpu-select' ? <section className="placeholder"><p className="eyebrow">対CPU戦 / 01</p><h1>難易度を選ぶ</h1><p>あなたの23枚を配置した後、先手を決めて対局を始めます。</p><div className="difficulty-grid"><button className="choice-card" onClick={() => newCpuGame('easy')}><strong>かんたん</strong><span>初めて遊ぶ人向け。合法な手から比較的ランダムに選びます。</span></button><button className="choice-card" onClick={() => newCpuGame('normal')}><strong>ふつう</strong><span>公開情報を使って、有利な手を考えます。</span></button></div><button className="secondary" onClick={() => setScreen('home')}>戻る</button></section>
       : screen === 'cpu-setup' ? <><div className="cpu-banner"><strong>CPUと対戦</strong><p>あなたの駒だけを確認して配置します。CPUの駒種類は対局中、盤面に表示しません。</p></div><CpuSetup key={revision} difficulty={difficulty} seed={cpuSeed} initialPieces={setup?.pieces} onPlacementChange={commitSetup} onStart={startCpuGame} /></>
       : screen === 'cpu-game' && match ? <><div className="cpu-banner"><strong>対コンピューター・{match.difficulty === 'easy' ? 'かんたん' : 'ふつう'}</strong><p>相手の駒種類は対局中は不明です。確定した着手ごとにブラウザへ自動保存します。</p></div><LocalGame key={match.localGameId} notebookId={match.localGameId} initial={match.game} onChange={commitCpuGame} mode="cpu" difficulty={match.difficulty} cpuSeed={match.cpuSeed} initialPlacements={match.initialPlacements} recordedAt={match.createdAt} onNewGame={requestNewGame} onTitle={() => setScreen('home')} onSave={() => openExport('cpu-game')} /></>
       : screen === 'export' && match ? <ExportPanel match={match} onClose={() => setScreen(exportReturn)} />
