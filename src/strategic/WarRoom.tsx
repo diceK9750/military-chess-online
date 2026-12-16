@@ -50,7 +50,7 @@ export default function Operations({exit,active}:{exit:()=>void;active:(v:boolea
   }
   const completed=(r:Summary)=>r.badge&&r.mission>=0;
   return <section className="war-room">
-    <div className="war-banner"><div><small>STRATEGIC DOMINION　/　04</small><h1>作戦本部</h1></div>
+    <div className="war-banner"><div><small>STRATEGIC DOMINION　/　{import.meta.env.APP_VERSION}</small><h1>作戦本部</h1></div>
       <button onClick={exit}>タイトルへ</button></div>
     <p>通常対局と別に、最後の作戦をこの端末に自動保存。評価は勝敗に影響しません。</p>
     {warning&&<p role="alert">{warning}</p>}

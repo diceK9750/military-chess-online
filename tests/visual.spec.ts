@@ -11,6 +11,22 @@ const entry=process.env.BATTLEFIELD_TEST_URL ?? '/';
 const initial = defaultPlacement(2);
 const swapped = initial.map(p=>({...p,type:p.type==='general'?'spy' as const:p.type==='spy'?'general' as const:p.type}));
 
+test('the playtest release matches the tab, home screen, footer and war room', async ({ page }) => {
+  const release = 'v4.0';
+  await page.goto(entry);
+  await expect(page).toHaveTitle(`軍人将棋 ${release} テストプレイ版 | Military Chess`);
+  const badge = page.locator('.muster .eyebrow');
+  await expect(badge).toHaveText(`${release} テストプレイ版`);
+  for (const [width, height] of [[320, 568], [667, 375], [1366, 768]]) {
+    await page.setViewportSize({width, height});
+    await expect(badge).toBeInViewport({ratio:1});
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await expect(page.locator('.app-shell > footer span')).toHaveText(/^v4\.0 テストプレイ版( · [a-f0-9]{8})?$/i);
+  await page.getByRole('button', {name:/作戦本部/}).click();
+  await expect(page.locator('.war-banner small')).toContainText(release);
+});
+
 test('the short title keeps both help routes in view and defers the atlas until play', async ({page}) => {
   await page.setViewportSize({width:320,height:568});
   const sheetRequests:string[] = [];
