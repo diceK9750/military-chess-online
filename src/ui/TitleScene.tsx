@@ -1,7 +1,4 @@
-import general from './muster/general.webp';
-import cavalry from './muster/cavalry.webp';
-import standard from './muster/flag.webp';
-
+import { portraitStyle } from '../cinematic/events';
 /** A fixed cast from the public catalogue. Never bind these to a saved deployment. */
 export function TitleScene() {
   return <div className="title-scene" aria-hidden="true">
@@ -30,9 +27,9 @@ export function TitleScene() {
         <path d="M10 485h700m-520-69 310 167M583 416 161 569" strokeDasharray="4 5"/>
       </g>
     </svg>
-    <img className="scene-flag" src={standard} alt=""/>
-    <img className="scene-horse" src={cavalry} alt=""/>
-    <img className="scene-lead" src={general} alt="" fetchPriority="high"/>
+    <div className="scene-flag cast-tile" style={portraitStyle("flag")}/>
+    <div className="scene-horse cast-tile" style={portraitStyle("cavalry")}/>
+    <div className="scene-lead cast-tile" style={portraitStyle("general")}/>
     <div className="scene-dust"/>
   </div>;
 }

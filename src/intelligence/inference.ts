@@ -5,9 +5,10 @@ import { PIECE_TYPES } from '../game/pieces';
 import type { EffectiveType, Piece, PieceType, Player, Site } from '../game/types';
 import type { TacticalView } from './public';
 export interface EnemyHypothesis { readonly position: Site; readonly candidates: readonly PieceType[]; readonly evidence: readonly string[] }
+export interface PublicProof { attacker?:PieceType; defender?:PieceType }
 interface Track { candidates: PieceType[]; evidence: string[] }
 /** Reconstruct anonymous occupancy from public outcomes. Tracking keys are sites, never internal IDs. */
-export function inferEnemies(view: TacticalView): EnemyHypothesis[] {
+export function inferEnemies(view: TacticalView, onLastProof?:(proof:PublicProof)=>void): EnemyHypothesis[] {
   const moves = view.history.filter(e => e.kind === 'MOVE');
   const occupancy = new Map<Site,Player>(view.pieces.map(p => [p.position,p.owner]));
   for (const e of [...moves].reverse()) {
@@ -51,6 +52,10 @@ export function inferEnemies(view: TacticalView): EnemyHypothesis[] {
         })));
         track.evidence.push(`${e.moveNumber}手目 ${e.move.to}：自軍既知駒との公開戦闘結果`);
       }
+    }
+    if(onLastProof && e===moves.at(-1)) {
+      const enemyType=track?.candidates.length===1?track.candidates[0]:undefined;
+      onLastProof(enemyActor?{attacker:enemyType,defender:e.battle?self.get(e.move.to):undefined}:{attacker:self.get(e.move.from),defender:e.battle?enemyType:undefined});
     }
     const ownMoving = self.get(e.move.from);
     self.delete(e.move.from);

@@ -1,3 +1,6 @@
+import { playVoice, stopVoice } from '../cinematic/voice';
+import { THEMES, readTheme, portraitStyle, pieceLabel, type EpicEvent, type FieldTheme } from '../cinematic/events';
+import { playEpic } from '../ui/sound';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useBoardFocus } from './useBoardFocus';
 import { readPace, PACE_KEY, type Duel, type Pace } from './duel';
@@ -16,11 +19,24 @@ import { SPRITE_SHEETS, type SpriteSheetKey } from './spriteSheets';
 import { spriteUrl } from './sprites';
 import {DEFAULT_PLAY_CAMERA} from './state';
 
-export function BattlefieldView({ notebook, bookTrigger, state, onSiteSelect, onLaneSelect, onDragStart, onPieceDrop, onAnimationChange, onReplayComplete, onUnavailable, endgame, commands, primaryControls, caption,primaryCommands,secondaryContent,compactMode=true,stageOverlay,stageHeading,playback }: { notebook?:ReactNode; bookTrigger?:ReactNode; stageOverlay?:ReactNode; stageHeading?:ReactNode; playback?:ReactNode; compactMode?:boolean; state: BattlefieldViewState; commands?: ReactNode; primaryControls?:ReactNode; caption?: ReactNode; primaryCommands?:(open:()=>void)=>ReactNode; secondaryContent?:ReactNode; onUnavailable?(): void; endgame?: { honor?:string; rematch?:boolean; fresh?: boolean; label: string; reason: string; onNew?(): void; onReplay?(): void; onSave?(): void } } & BattlefieldHandlers) {
+export function BattlefieldView({ epic, notebook, bookTrigger, state, onSiteSelect, onLaneSelect, onDragStart, onPieceDrop, onAnimationChange, onReplayComplete, onUnavailable, endgame, commands, primaryControls, caption,primaryCommands,secondaryContent,compactMode=true,stageOverlay,stageHeading,playback }: { epic?:EpicEvent|null; notebook?:ReactNode; bookTrigger?:ReactNode; stageOverlay?:ReactNode; stageHeading?:ReactNode; playback?:ReactNode; compactMode?:boolean; state: BattlefieldViewState; commands?: ReactNode; primaryControls?:ReactNode; caption?: ReactNode; primaryCommands?:(open:()=>void)=>ReactNode; secondaryContent?:ReactNode; onUnavailable?(): void; endgame?: { honor?:string; rematch?:boolean; fresh?: boolean; label: string; reason: string; onNew?(): void; onReplay?(): void; onSave?(): void } } & BattlefieldHandlers) {
   const host = useRef<HTMLDivElement>(null);
   const renderer = useRef<BattlefieldRenderer | null>(null);
   const resultPanel = useRef<HTMLDivElement>(null);
   const [pace, setPace] = useState(readPace);
+  const [theme,setTheme]=useState(readTheme);
+  const [special,setSpecial]=useState<EpicEvent|null>(null);
+  const lastEpicMove=useRef(state.moveCount);
+  useEffect(()=>{
+    if(state.moveCount===lastEpicMove.current)return;
+    lastEpicMove.current=state.moveCount;
+    setSpecial(null);
+    if(!epic||pace===0||state.phase||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+    setSpecial(epic);playEpic(epic.id);if(pace===2)playVoice(epic.id);
+    const timer=setTimeout(()=>setSpecial(null),pace===2?2600:1300);
+    return()=>{clearTimeout(timer);stopVoice();};
+  },[state.moveCount,epic,pace,state.phase]);
+  const skipAll=()=>{stopVoice();setSpecial(null);renderer.current?.skip?.();};
   const [struck, setStruck] = useState(false);
   const [contact, setContact] = useState<Duel | null>(null);
   const [settings, setSettings] = useState(readVisualSettings);
@@ -28,7 +44,7 @@ export function BattlefieldView({ notebook, bookTrigger, state, onSiteSelect, on
   const [automatic] = useState(() => autoQuality({width:window.innerWidth,dpr:window.devicePixelRatio||1,memory:(navigator as Navigator & {deviceMemory?:number}).deviceMemory}));
   const [settingError,setSettingError] = useState('');
   const quality = settings.quality === 'auto' ? automatic : settings.quality;
-  const renderState = useMemo(() => ({...state, quality, battlePace:pace, overlay:settings.overlay, freshVictory:!!endgame?.fresh && state.result?.winner===state.viewer}), [state,quality,settings.overlay,endgame?.fresh,pace]);
+  const renderState = useMemo(() => ({...state, quality, battlePace:pace===0?0 as const:1 as const, theme, overlay:settings.overlay, freshVictory:!!endgame?.fresh && state.result?.winner===state.viewer}), [state,quality,settings.overlay,endgame?.fresh,pace,theme]);
   const current = useRef({ state:renderState, onSiteSelect, onLaneSelect, onDragStart, onPieceDrop, onAnimationChange,onReplayComplete,onUnavailable });
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const homeCamera: CameraPreset = state.phase === 'replay' ? 'full' : DEFAULT_PLAY_CAMERA;
@@ -133,7 +149,7 @@ export function BattlefieldView({ notebook, bookTrigger, state, onSiteSelect, on
     {!compact&&cameras}
     <p className="next-action battlefield-next" role="status" aria-label="次の操作">{setup?(interaction.selectedSite?'② 金枠の入れ替え先を選ぶ → 軍議操作で陣形保存・配置確定':'① 自軍駒を選ぶ → ② 入れ替える → ③ 陣形保存・配置確定'):replay?'見どころで場面を選ぶ → 再生 → 速度を変更。操作は下の軍議操作へ。':state.finished?'対局終了。結果を確認し、新しい対局・戦史再現・保存へ。':busy?'移動・戦闘を表示中。完了するまでお待ちください。':state.playerTurn!==state.viewer?'CPUの手番。応手をお待ちください。':interaction.pendingSite?interaction.laneCandidates.length>1&&!interaction.selectedLane?'③ C列／D列を選ぶ → 再タップまたは「確定して実行」':'③ 移動先を再タップ、または「確定して実行」':interaction.selectedSite?'② 金枠の移動先を選ぶ':'あなたの手番 · ① 自軍駒を選ぶ'}{setup&&<button className="secondary" onClick={()=>host.current?.parentElement?.querySelector('.formation-library')?.scrollIntoView({block:'start',behavior:'instant'})}>陣形保存・読込へ</button>}</p>
     {stageHeading&&<div className="compact-story-heading">{stageHeading}</div>}
-    <div className="battlefield-stage" ref={host} aria-label="現在の戦場">
+    <div className="battlefield-stage" ref={host} aria-label="現在の戦場" data-theme={theme}>
       <div className="battlefield-hq" aria-label="本陣の所属と駒">{([state.viewer, state.viewer === 1 ? 2 : 1] as const).map(owner => {
         const own = owner === state.viewer, site = `HQ-P${owner}`;
         const piece = state.pieces.find(p => p.position === site);
@@ -147,7 +163,12 @@ export function BattlefieldView({ notebook, bookTrigger, state, onSiteSelect, on
           {contact && struck && <b>{contact.outcome==='MUTUAL' ? '相打ち' :
             (contact.outcome==='ATTACKER') === (last.actor===state.viewer) ? '自軍残存' : '敵軍残存'}</b>}
         </div>
-        <button onClick={()=>renderer.current?.skip?.()} aria-label="演出をスキップ">スキップ ⏭</button>
+        <button onClick={skipAll} aria-label="演出をスキップ">スキップ ⏭</button>
+      </div>}
+      {special && <div className="epic-cut" data-pace={pace} aria-label="特殊演出" role="status">
+        <div className="epic-cast">{special.roles.map((type,i)=><div key={i} className="epic-portrait" style={portraitStyle(type)} aria-label={pieceLabel(type)}/>)}</div>
+        <div className="epic-copy"><small>戦況速報</small><strong>{special.title}</strong><span>{special.line}</span></div>
+        {!busy&&<button onClick={skipAll} aria-label="特殊演出をスキップ">スキップ</button>}
       </div>}
       {stageOverlay}
       {state.cinematic?.ending&&<div className="cinema-summary" role="status" aria-label="戦史映画の結末"><small>終章 · 正式棋譜の結末</small><strong>{outcome==='victory'?'自軍の勝利':outcome==='defeat'?'CPUの勝利':'引き分け'}</strong><span>{state.cinematic.summary}</span><span>{lastText}</span></div>}
@@ -177,7 +198,7 @@ export function BattlefieldView({ notebook, bookTrigger, state, onSiteSelect, on
         const value=Number(event.target.value) as Pace;
         setPace(value);
         try {localStorage.setItem(PACE_KEY,String(value));} catch {setSettingError('着手演出の設定は今回だけ有効です。');}
-      }}><option value="1">標準</option><option value="2">高速（2倍）</option><option value="0">省略</option></select></label>}<label>描画品質 <select aria-label="描画品質" disabled={busy} value={settings.quality} onChange={e=>setSettings(v=>({...v,quality:e.target.value as QualityChoice}))}><option value="auto">自動</option><option value="high">高品質</option><option value="standard">標準</option><option value="light">軽量</option></select></label><label><input aria-label="戦況レイヤー" type="checkbox" checked={settings.overlay} disabled={busy} onChange={e=>setSettings(v=>({...v,overlay:e.target.checked}))}/>戦況レイヤー</label><small>敵の接近位置・突破口・公開情報の経路。敵の攻撃範囲や勝率ではありません。</small>{settings.overlay&&<p role="status">自軍本陣付近の敵 {approachingEnemies(state).length}枚 · 選択駒の合法地点 {new Set(state.interaction.legalTargets).size}か所</p>}{settingError&&<p role="status">{settingError}</p>}</details>
+      }}><option value="1">標準</option><option value="2">豪華</option><option value="0">簡易（省略）</option></select></label>}<label>戦場 <select aria-label="戦場デザイン" value={theme} disabled={busy} onChange={e=>{const value=e.target.value as FieldTheme;setTheme(value);try{localStorage.setItem('military-chess:cinematic-theme',value);}catch{/* optional */}}}>{Object.entries(THEMES).map(([key,t])=><option key={key} value={key}>{t.name}</option>)}</select></label><label>描画品質 <select aria-label="描画品質" disabled={busy} value={settings.quality} onChange={e=>setSettings(v=>({...v,quality:e.target.value as QualityChoice}))}><option value="auto">自動</option><option value="high">高品質</option><option value="standard">標準</option><option value="light">軽量</option></select></label><label><input aria-label="戦況レイヤー" type="checkbox" checked={settings.overlay} disabled={busy} onChange={e=>setSettings(v=>({...v,overlay:e.target.checked}))}/>戦況レイヤー</label><small>敵の接近位置・突破口・公開情報の経路。敵の攻撃範囲や勝率ではありません。</small>{settings.overlay&&<p role="status">自軍本陣付近の敵 {approachingEnemies(state).length}枚 · 選択駒の合法地点 {new Set(state.interaction.legalTargets).size}か所</p>}{settingError&&<p role="status">{settingError}</p>}</details>
     {(!replay||compact)&&caption}
     <details className="battlefield-key"><summary>駒の見分け方</summary><p><span className="rank-key generals">⬡ 金＝将官・飾緒</span><span className="rank-key colonels">● 銀＝佐官・礼装</span><span className="rank-key officers">■ 水色＝尉官・軽装</span> · 各群の印は強い順に3・2・1。敵の不明駒は共通外見です。</p><PieceLegend/></details>
     {(!compact||!primaryCommands)&&<div className="battlefield-viewport"><div className="battlefield-primary">{primaryControls}{overview}</div></div>}

@@ -10,13 +10,14 @@ function readSettings(): Settings {
   } catch { /* Audio preferences must never prevent play. */ }
   return { enabled: false, volume: .25 };
 }
-export function BgmControls() {
+export function BgmControls({initialTrack="standard"}:{initialTrack?:string}={}) {
   const [settings, setSettings] = useState(readSettings);
   const [pending, setPending] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState('');
   const audio = useRef<HTMLAudioElement>(null);
-  const [military,select]=useState(false);
+  const [track,select]=useState(initialTrack);
+  const military=track==="march";
   const [phase,setPhase]=useState(0);
   const mood=useRef(0), stop=useRef<(()=>void)|null>(null);
   useEffect(()=>{
@@ -63,7 +64,7 @@ export function BgmControls() {
       return;
     }
     // Even a saved ON preference requires an explicit gesture after each page load.
-    if (!element.getAttribute('src')) element.src = `${import.meta.env.BASE_URL}audio/shenyang.mp3`;
+    element.src = track==='standard'?`${import.meta.env.BASE_URL}audio/shenyang.mp3`:`${import.meta.env.BASE_URL}cinematic/${track==="march-score"?"march":track}.mp3`;
     element.volume = settings.volume;
     setPending(true);
     try {
@@ -75,9 +76,10 @@ export function BgmControls() {
   return <div className="bgm-controls" aria-label="BGM設定">
     <audio ref={audio} loop preload="none" onError={() => { request.current++; setPending(false); setPlaying(false); setError('BGMを読み込めません。対局は続けられます。'); }} />
     <button className="secondary" aria-pressed={playing} onClick={() => void toggle()}>{pending ? 'BGM 読込中・停止' : playing ? 'BGM OFFにする' : settings.enabled ? 'BGM 再生' : 'BGM ONにする'}</button>
-    <select className="march-option" aria-label="曲を選択（停止中のみ）" disabled={playing||pending} value={military?'march':'standard'}
-      onChange={e=>select(e.target.value==='march')}>
-      <option value="standard">標準曲</option>
+    <select className="march-option" aria-label="曲を選択（停止中のみ）" disabled={playing||pending} value={track}
+      onChange={e=>select(e.target.value)}>
+      <option value="standard">標準曲（従来）</option>
+      {([['overture','序曲'],['deployment','軍議'],['advance','進軍'],['tension','緊迫'],['clash','交戦'],['decisive','決戦'],['aftermath','戦いの余韻']] as const).map(([key,label])=><option key={key} value={key==='advance'?'march-score':key}>{label}・映画音楽</option>)}
       <option value="march">{military?'軍楽 · '+['行軍','交戦','決戦'][phase]:'軍楽'}</option>
     </select>
     <label>BGM音量 <input aria-label="BGM音量" type="range" min="0" max="100" step="5" value={Math.round(settings.volume * 100)} onChange={event => setSettings(value => ({ ...value, volume: Number(event.target.value) / 100 }))} /></label>

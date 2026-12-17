@@ -1,3 +1,4 @@
+import { portraitStyle } from '../cinematic/events';
 import { PIECES } from '../game/pieces';
 import type { PieceType } from '../game/types';
 
@@ -22,7 +23,7 @@ export const PIECE_ICONS = {
 
 export function PieceFace({ type }: { type: PieceType }) {
   return <span className="piece-face">
-    <span className="piece-icon" aria-hidden="true">{PIECE_ICONS[type]}</span>
+    <span className="piece-icon cinematic-piece" aria-hidden="true" style={portraitStyle(type)}>{PIECE_ICONS[type]}</span>
     <span className="piece-name">{PIECES[type].label}</span>
   </span>;
 }

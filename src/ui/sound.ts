@@ -69,3 +69,10 @@ export function playVictory() {
     }
   }catch{/* Celebration can never affect play or saving. */}
 }
+
+/** Fixed public event IDs only; no hidden identity or player state enters audio. */
+export function playEpic(id:import('../cinematic/events').EpicId) {
+  if(!enabled||!context||context.state!=='running')return;
+  const motifs:Record<string,number[]>={E01:[147,196,294],E02:[220,330,440],E03:[196,294,392],E04:[65,82,55],E05:[131,196,262],E06:[262,330,523],E07:[87,43,65],E08:[196,247,330],E09:[110,165,220],E10:[98,92,49],E11:[147,220,294],E12:[110,123,147],E13:[196,262,392],E14:[147,220,440],E15:[131,196,262]};
+  try{const ctx=context;motifs[id].forEach((f,i)=>{const osc=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+i*.115;osc.type=i===0?'triangle':'sine';osc.frequency.value=f;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.022,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+.26);osc.connect(g);g.connect(ctx.destination);osc.start(t);osc.stop(t+.27);osc.onended=()=>{osc.disconnect();g.disconnect();};});}catch{/* optional */}
+}

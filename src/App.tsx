@@ -126,14 +126,14 @@ export default function App() {
   const wideScreenClass = inAction || screen === 'cpu-game' || screen === 'local' && game !== null ? ' app-shell--playing' : screen === 'cpu-setup' || screen === 'local' && game === null ? ' app-shell--setup' : '';
   useEffect(()=>setAudioOpen(!(mobile&&wideScreenClass)),[mobile,wideScreenClass]);
   return <div className={`app-shell${wideScreenClass} screen-${inAction?'cpu-game':screen}`}>
-    <header><button className="brand" onClick={() => {setSortie(false);setScreen('home');}}><span aria-hidden="true" className="brand-mark"/><span>軍人将棋<small>MILITARY CHESS</small></span></button><details className="audio-menu" open={audioOpen} onToggle={e=>setAudioOpen(e.currentTarget.open)}><summary>音の設定</summary><div className="audio-controls" id="audio-controls"><BgmControls /><SoundControls /></div></details></header>
+    <header><button className="brand" onClick={() => {setSortie(false);setScreen('home');}}><span aria-hidden="true" className="brand-mark"/><span>軍人将棋<small>MILITARY CHESS</small></span></button><details className="audio-menu" open={audioOpen} onToggle={e=>setAudioOpen(e.currentTarget.open)}><summary>音の設定</summary><div className="audio-controls" id="audio-controls"><BgmControls initialTrack="overture" /><SoundControls /></div></details></header>
     <main ref={mainRef} tabIndex={-1}>
       {saveError && <p role="alert" className="save-error">{saveError}</p>}
       {screen === 'home' ? <>
         <section className="hero">
           <TitleScene/>
           <div className="muster">
-          <p className="eyebrow"><strong>{import.meta.env.APP_VERSION}</strong> テストプレイ版</p>
+          <p className="eyebrow"><strong>{import.meta.env.APP_VERSION}</strong> CINEMATIC BATTLE EDITION</p>
           <h1>軍人将棋<span>見えない陣形を、読み解く。</span></h1>
           <button ref={newButtonRef} className="primary home-primary" onClick={requestNewGame}>コンピューターと対戦 <span aria-hidden="true">→</span></button>
           <div className="home-save-actions"><button className="secondary" disabled={!match && !setup} onClick={continueCpuGame}>続きから</button><button ref={importButtonRef} className="secondary" onClick={() => { setPendingNew(false); setScreen('import'); }}>保存した対局を読み込む</button><button className="secondary" onClick={() => setScreen('howto')}>遊び方</button><button className="secondary" onClick={()=>setScreen('catalog')}>駒図鑑</button></div>

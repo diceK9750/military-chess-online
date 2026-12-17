@@ -1,3 +1,4 @@
+import { THEMES } from '../cinematic/events';
 import { impactKit } from './impact';
 import { approach, battleClock, clamp, duel, smooth } from './duel';
 import { chartBackground, finish } from './terrain';
@@ -492,7 +493,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     scene.clear(); labelCache.clear(); backend.dispose(); canvas.remove();
   }
   try {
-    scene.background=chartBackground(textures);
+    const originalSky=chartBackground(textures); scene.background=originalSky;
     scene.add(new THREE.HemisphereLight('#fff6e3', '#446666', 2.05));
     const sun = new THREE.DirectionalLight('#fff0d4', 2.1); sun.position.set(-5, 10, 7); scene.add(sun);
     const soil = material('#38281f'), grass = finish(material('#b4c596'),'meadow',textures);
@@ -618,6 +619,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     scene.add(units, overlays, light);
     function update(next: BattlefieldViewState) {
       if (disposed) return;
+      if (next.theme!==state.theme || !hasUpdated) {const theme=THEMES[next.theme??'dawn'];scene.background=next.theme==='storm'||next.theme==='night'?new THREE.Color(theme.sky):originalSky;sun.color.set(theme.light);}
       const previous = state;
       const previousCameraState = hasUpdated ? previous : null;
       hasUpdated = true;
