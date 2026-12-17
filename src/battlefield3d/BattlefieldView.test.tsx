@@ -333,3 +333,17 @@ test('rendering failure at game end keeps result actions available in the fallba
  fireEvent.click(screen.getByRole('button',{name:'新しい対局'}));
  expect(onSave).toHaveBeenCalledOnce();expect(onNewGame).toHaveBeenCalledOnce();
 });
+
+test('changing presentation pace during a special cut-in dismisses the old overlay', async () => {
+  localStorage.setItem('military-chess:battle-pace:v1','2');
+  try {
+    const initial=state();
+    const view=render(<BattlefieldView state={initial} {...handlers}/>);
+    await waitFor(()=>expect(mock.create).toHaveBeenCalled());
+    const next={...initial,moveCount:initial.moveCount+1};
+    view.rerender(<BattlefieldView state={next} epic={{id:'E11',title:'前線突破',line:'境界線を越える着手。',move:next.moveCount,roles:[]}} {...handlers}/>);
+    expect(screen.getByLabelText('特殊演出',{exact:true})).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('着手演出'),{target:{value:'0'}});
+    expect(screen.queryByLabelText('特殊演出',{exact:true})).not.toBeInTheDocument();
+  } finally {localStorage.removeItem('military-chess:battle-pace:v1');}
+});

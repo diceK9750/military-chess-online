@@ -31,9 +31,10 @@ export function BattlefieldView({ epic, notebook, bookTrigger, state, onSiteSele
   const [special,setSpecial]=useState<EpicEvent|null>(null);
   const lastEpicMove=useRef(state.moveCount);
   useEffect(()=>{
+    // Dependency changes cancel the prior timer; also dismiss its overlay.
+    setSpecial(null);
     if(state.moveCount===lastEpicMove.current)return;
     lastEpicMove.current=state.moveCount;
-    setSpecial(null);
     if(!epic||pace===0||state.phase||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
     setSpecial(epic);playEpic(epic.id);if(pace===2)playVoice(epic.id);
     const timer=setTimeout(()=>setSpecial(null),pace===2?2600:1300);
@@ -199,6 +200,7 @@ export function BattlefieldView({ epic, notebook, bookTrigger, state, onSiteSele
     <details className="battlefield-settings"><summary>戦場設定 · {quality === 'light' ? '軽量' : quality === 'high' ? '高品質' : '標準'}</summary>
       {!replay && <label>着手演出 <select aria-label="着手演出" disabled={busy} value={pace} onChange={event=>{
         const value=Number(event.target.value) as Pace;
+        if(value!==pace&&special){stopEffects();stopVoice();setSpecial(null);}
         setPace(value);
         try {localStorage.setItem(PACE_KEY,String(value));} catch {setSettingError('着手演出の設定は今回だけ有効です。');}
       }}><option value="1">標準</option><option value="2">豪華</option><option value="0">簡易（省略）</option></select></label>}<label>戦場 <select aria-label="戦場デザイン" value={theme} disabled={busy} onChange={e=>{const value=e.target.value as FieldTheme;setTheme(value);try{localStorage.setItem('military-chess:cinematic-theme',value);}catch{/* optional */}}}>{Object.entries(THEMES).map(([key,t])=><option key={key} value={key}>{t.name}</option>)}</select></label><label>駒表示 <select aria-label="駒表示" value={piecePresentation} disabled={busy} onChange={e=>{const v=e.target.value as PiecePresentation;setPiecePresentation(v);try{localStorage.setItem('military-chess:piece-presentation',v);}catch{/* optional */}}}><option value="anime">アニメ駒</option><option value="sculpted">立体駒（彫刻風）</option></select></label><label>描画品質 <select aria-label="描画品質" disabled={busy} value={settings.quality} onChange={e=>setSettings(v=>({...v,quality:e.target.value as QualityChoice}))}><option value="auto">自動</option><option value="high">高品質</option><option value="standard">標準</option><option value="light">軽量</option></select></label><label><input aria-label="戦況レイヤー" type="checkbox" checked={settings.overlay} disabled={busy} onChange={e=>setSettings(v=>({...v,overlay:e.target.checked}))}/>戦況レイヤー</label><small>敵の接近位置・突破口・公開情報の経路。敵の攻撃範囲や勝率ではありません。</small>{settings.overlay&&<p role="status">自軍本陣付近の敵 {approachingEnemies(state).length}枚 · 選択駒の合法地点 {new Set(state.interaction.legalTargets).size}か所</p>}{settingError&&<p role="status">{settingError}</p>}</details>
