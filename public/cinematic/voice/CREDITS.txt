@@ -1,0 +1,6 @@
+軍人将棋オンライン v5.1 – 日本語音声 (オリジナル台詞／合成音声)
+Female: HTS Voice "Mei", © 2009–2013 Nagoya Institute of Technology, Department of Computer Science; MMDAgent Project Team (https://www.mmdagent.jp/).
+Male: HTS Voice "NIT ATR503 M001" v1.05, © 2003–2012 Nagoya Institute of Technology, Department of Computer Science; © 2003–2008 Tokyo Institute of Technology, Interdisciplinary Graduate School of Science and Engineering; HTS Working Group (https://open-jtalk.sourceforge.net/).
+Both models: CC BY 3.0 https://creativecommons.org/licenses/by/3.0/
+Model sources: pyopenjtalk-plus 0.4.1.post10 (Mei), node-openjtalk 1.1.1 archive (NIT ATR503 M001).
+Voice assets generated offline by Open JTalk, new dialogue, adjusted speed/pitch, HP/LP filter and compression. No implication of endorsement. No model binaries are distributed.

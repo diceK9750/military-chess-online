@@ -1,7 +1,9 @@
+import { stageArt } from '../cinematic/stage';
+import type { CSSProperties } from 'react';
 import { portraitStyle } from '../cinematic/events';
 /** A fixed cast from the public catalogue. Never bind these to a saved deployment. */
 export function TitleScene() {
-  return <div className="title-scene" aria-hidden="true">
+  return <div className="title-scene" aria-hidden="true" style={{'--title-landscape':`url("${stageArt('dawn')}")`} as CSSProperties}>
     <svg viewBox="0 0 720 600" fill="none">
       <defs>
         <radialGradient id="sun"><stop stopColor="#fff7d1"/><stop offset=".74" stopColor="#ffde94"/><stop offset="1" stopColor="#d8934f"/></radialGradient>

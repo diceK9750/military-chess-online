@@ -1,3 +1,4 @@
+import { scoreUrl, scoreTrack } from '../cinematic/score';
 import { useEffect, useRef, useState } from 'react';
 import { AUDIO_DUCK_EVENT } from './sound';
 import { march, phaseEvent } from '../strategic/march';
@@ -10,7 +11,7 @@ function readSettings(): Settings {
   } catch { /* Audio preferences must never prevent play. */ }
   return { enabled: false, volume: .25 };
 }
-export function BgmControls({initialTrack="standard"}:{initialTrack?:string}={}) {
+export function BgmControls({initialTrack="standard",screen="home",finished=false}:{initialTrack?:string;screen?:string;finished?:boolean}={}) {
   const [settings, setSettings] = useState(readSettings);
   const [pending, setPending] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -42,6 +43,13 @@ export function BgmControls({initialTrack="standard"}:{initialTrack?:string}={})
     const element = audio.current;
     return () => { request.current++; element?.pause();stop.current?.();stop.current=null; };
   }, []);
+  const desired=scoreUrl(track,screen,phase,finished);
+  useEffect(()=>{
+    const element=audio.current;
+    if(!playing||track!=='adaptive'||!element||element.getAttribute('src')===desired)return;
+    const id=++request.current; element.src=desired; element.volume=volume.current*(ducked.current?.25:1);
+    void element.play().catch(()=>{if(id===request.current){setPlaying(false);setError('BGMを再開できません。再生ボタンで再開できます。');}});
+  },[desired,playing,track]);
   async function toggle() {
     const element = audio.current!;
     const id = ++request.current;
@@ -64,7 +72,7 @@ export function BgmControls({initialTrack="standard"}:{initialTrack?:string}={})
       return;
     }
     // Even a saved ON preference requires an explicit gesture after each page load.
-    element.src = track==='standard'?`${import.meta.env.BASE_URL}audio/shenyang.mp3`:`${import.meta.env.BASE_URL}cinematic/${track==="march-score"?"march":track}.mp3`;
+    element.src = desired;
     element.volume = settings.volume;
     setPending(true);
     try {
@@ -78,11 +86,14 @@ export function BgmControls({initialTrack="standard"}:{initialTrack?:string}={})
     <button className="secondary" aria-pressed={playing} onClick={() => void toggle()}>{pending ? 'BGM 読込中・停止' : playing ? 'BGM OFFにする' : settings.enabled ? 'BGM 再生' : 'BGM ONにする'}</button>
     <select className="march-option" aria-label="曲を選択（停止中のみ）" disabled={playing||pending} value={track}
       onChange={e=>select(e.target.value)}>
+      <option value="adaptive">映画音楽・自動切替（v5.1）</option>
       <option value="standard">標準曲（従来）</option>
+      {([['overture','序曲'],['deployment','軍議'],['march','進軍'],['tension','緊迫'],['clash','交戦'],['decisive','決戦'],['aftermath','戦いの余韻']] as const).map(([key,label])=><option key={'v51-'+key} value={'v51-'+key}>{label}・新編曲</option>)}
       {([['overture','序曲'],['deployment','軍議'],['advance','進軍'],['tension','緊迫'],['clash','交戦'],['decisive','決戦'],['aftermath','戦いの余韻']] as const).map(([key,label])=><option key={key} value={key==='advance'?'march-score':key}>{label}・映画音楽</option>)}
       <option value="march">{military?'軍楽 · '+['行軍','交戦','決戦'][phase]:'軍楽'}</option>
     </select>
     <label>BGM音量 <input aria-label="BGM音量" type="range" min="0" max="100" step="5" value={Math.round(settings.volume * 100)} onChange={event => setSettings(value => ({ ...value, volume: Number(event.target.value) / 100 }))} /></label>
+    {track==='adaptive'&&playing&&<small>{({overture:'序曲',deployment:'軍議',march:'進軍',tension:'緊迫',decisive:'決戦',aftermath:'戦いの余韻',clash:'交戦'})[scoreTrack(screen,phase,finished)]}</small>}
     {error && <span role="status">{error}</span>}
   </div>;
 }

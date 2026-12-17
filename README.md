@@ -169,3 +169,10 @@ CPU計算に失敗した場合は自動再実行せず、「コンピュータ�
 - 7曲の新規生成スコア（再生成用 `scripts/cinematic-score.py`）、既存BGM・効果音を保持。新規15イベント音型。
 - 10台詞の日本語ボイスは端末内日本語音声を任意利用。専用男女収録音源ではなく、端末に適合音声がない場合は字幕。外部音声API未使用。
 - 既存3Dモデル・移動アニメーションは互換性維持のため保持。
+
+### v5.1 CINEMATIC BATTLE EDITION
+- Three original landscape paintings, distinct 3D board palettes and unpickable stage-edge scenery; identical 46-site layout, rule engine, save and inference code.
+- Anime and sculpted piece presentation selectable without altering piece identity or movement. Reworked pedestal, uniform details and vehicle trim. Existing animated sprites and replay retained.
+- 15 public-event cut-ins with event-specific accent colors; reduced motion and skip retained. 24 original effect cues in one optional audio sprite with v5 fallback.
+- 7 new original layered arrangements, automatic score selection from public battle phase/screen; all former tracks preserved, no autoplay without user gesture.
+- 10 fixed Japanese dialogue recordings synthesized offline with distinct female/male licensed HTS voices. No speech service or device voice dependency. See [voice credits](public/cinematic/voice/CREDITS.txt), [Mei notice](public/cinematic/voice/LICENSE_MEI.txt), [NIT notice](public/cinematic/voice/LICENSE_NIT.txt). Audio assets are synthetic, not human voice actor recordings.

@@ -56,3 +56,17 @@ test('ceremony ducks the existing BGM transiently and restores the latest user v
  expect(JSON.parse(localStorage.getItem(AUDIO_SETTINGS_KEY)!).volume).toBe(.6);
  view.unmount();vi.useRealTimers();
 });
+
+test('adaptive arrangement changes only after explicit playback, by screen and public phase',async()=>{
+  const view=render(<BgmControls initialTrack="adaptive" screen="home"/>),audio=view.container.querySelector('audio')!;
+  expect(audio).not.toHaveAttribute('src');
+  fireEvent.click(screen.getByRole('button',{name:'BGM ONにする'}));
+  await screen.findByRole('button',{name:'BGM OFFにする'});
+  expect(audio).toHaveAttribute('src','/cinematic/v51-overture.mp3');
+  view.rerender(<BgmControls initialTrack="adaptive" screen="cpu-setup"/>);
+  await waitFor(()=>expect(audio).toHaveAttribute('src','/cinematic/v51-deployment.mp3'));
+  view.rerender(<BgmControls initialTrack="adaptive" screen="cpu-game"/>);
+  await waitFor(()=>expect(audio).toHaveAttribute('src','/cinematic/v51-march.mp3'));
+  act(()=>window.dispatchEvent(new CustomEvent('military-chess:march',{detail:2})));
+  await waitFor(()=>expect(audio).toHaveAttribute('src','/cinematic/v51-decisive.mp3'));
+});

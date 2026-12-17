@@ -1,3 +1,4 @@
+import { playEffect, loadEffects, clearEffects } from '../cinematic/effects';
 import type { Duel } from '../battlefield3d/duel';
 
 export type SoundCue='select'|'move'|'analysis'|'battle'|'end';
@@ -7,15 +8,16 @@ const voices:Readonly<Record<SoundCue,{frequency:number;duration:number;wave:Osc
 export async function enableSound(value:boolean):Promise<boolean> {
   enabled=false;
   if(!value){
-    const previous=context;context=null;
+    const previous=context;context=null;clearEffects();
     try{await previous?.suspend();}catch{/* Already stopped. */}
     try{await previous?.close();}catch{/* Never reuse a suspended cue. */}
     return false;
   }
-  try { const request=context??=new AudioContext();await request.resume();if(context!==request)return false;enabled=true;return true; }catch{return false;}
+  try { const request=context??=new AudioContext();await request.resume();if(context!==request)return false;enabled=true;void loadEffects(context);return true; }catch{return false;}
 }
 export function playCue(cue:SoundCue) {
   if(!enabled||!context||context.state!=='running')return;
+  if(playEffect(context,cue,.30))return;
   try {const voice=voices[cue],osc=context.createOscillator(),gain=context.createGain(),now=context.currentTime;
     osc.type=voice.wave;osc.frequency.setValueAtTime(voice.frequency,now);osc.frequency.exponentialRampToValueAtTime(cue==='battle'?44:Math.max(40,voice.frequency*.6),now+voice.duration);
     gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(cue==='battle'?.045:.022,now+.008);gain.gain.exponentialRampToValueAtTime(.0001,now+voice.duration);
@@ -26,6 +28,7 @@ export function playCue(cue:SoundCue) {
 export function playContact(cue: Duel) {
   const audio = context;
   if (!enabled || !audio || audio.state !== 'running') return;
+  if(playEffect(audio,cue.motif==='shell'||cue.motif==='blast'?'heavy':cue.motif==='dive'?'air':cue.motif==='charge'?'cavalry':'neutral',.36))return;
   try {
     const note = (pitch:number, end:number, wave:OscillatorType, offset:number, length:number, level:number) => {
       const osc=audio.createOscillator(), gain=audio.createGain(), t=audio.currentTime+offset;
@@ -49,7 +52,7 @@ export function playContact(cue: Duel) {
       cue.rings===3?'triangle':'sine',.14,cue.critical?.28:.13,.019);
   } catch { /* Optional audio cannot interrupt the renderer. */ }
 }
-export function closeSound(){enabled=false;void context?.close().catch(()=>{});context=null;}
+export function closeSound(){enabled=false;clearEffects();void context?.close().catch(()=>{});context=null;}
 
 export const AUDIO_DUCK_EVENT='military-chess:celebration-audio';
 /** Only the already user-enabled audio context is used; no new autoplay permission. */
@@ -73,6 +76,7 @@ export function playVictory() {
 /** Fixed public event IDs only; no hidden identity or player state enters audio. */
 export function playEpic(id:import('../cinematic/events').EpicId) {
   if(!enabled||!context||context.state!=='running')return;
+  if(playEffect(context,id,.43))return;
   const motifs:Record<string,number[]>={E01:[147,196,294],E02:[220,330,440],E03:[196,294,392],E04:[65,82,55],E05:[131,196,262],E06:[262,330,523],E07:[87,43,65],E08:[196,247,330],E09:[110,165,220],E10:[98,92,49],E11:[147,220,294],E12:[110,123,147],E13:[196,262,392],E14:[147,220,440],E15:[131,196,262]};
   try{const ctx=context;motifs[id].forEach((f,i)=>{const osc=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+i*.115;osc.type=i===0?'triangle':'sine';osc.frequency.value=f;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.022,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+.26);osc.connect(g);g.connect(ctx.destination);osc.start(t);osc.stop(t+.27);osc.onended=()=>{osc.disconnect();g.disconnect();};});}catch{/* optional */}
 }

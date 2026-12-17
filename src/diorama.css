@@ -301,3 +301,27 @@ body:has(.screen-home) {background:var(--deep)}
 @media(max-width:600px){.epic-cut{padding:7px;gap:7px;min-height:80px;left:2%;right:2%;top:27%}.epic-portrait{width:56px}.epic-copy span{font-size:10px}}
 @media(prefers-reduced-motion:reduce){.epic-cut{animation:none}}
 .cinematic-piece{display:inline-flex!important;align-items:flex-end;justify-content:flex-end;width:1.7em;height:1.7em;line-height:1;font-size:1.05rem;text-shadow:0 1px 2px #000;background-color:#0a1020}
+
+/* v5.1: cinematic scenery and intentional screen-space motion. */
+.battlefield-stage[data-theme]{background-size:cover;background-position:center}
+.hero .title-scene{background:linear-gradient(90deg,#0d202d,transparent 45%),var(--title-landscape) center/cover;border-radius:12px;mask-image:radial-gradient(ellipse at 62% 48%,#000 58%,transparent 96%)}
+.title-scene svg{opacity:.38}
+.epic-cut{isolation:isolate;overflow:hidden;border-color:#e3bf85;min-height:118px;background:linear-gradient(105deg,#0a1021fb,#172237ec 55%,#0b1428f5);box-shadow:0 12px 36px #000b}
+.epic-copy,.epic-cast,.epic-cut button{position:relative;z-index:2}
+.epic-cut[data-pace="2"]{min-height:156px;top:22%;padding:16px 20px}
+.epic-cut[data-pace="2"] .epic-portrait{animation:cast-arrival .42s cubic-bezier(.18,.8,.2,1) both;image-rendering:auto}
+.epic-cut[data-pace="2"] .epic-portrait:nth-child(2){animation-delay:.09s}
+.epic-cut[data-pace="2"] .epic-copy{animation:copy-arrival .4s .09s both}
+.epic-flare{position:absolute;inset:0;z-index:1;pointer-events:none;opacity:.42;background:linear-gradient(112deg,transparent 15%,var(--epic-accent,#e7bd7a) 40%,transparent 54%);transform:translateX(-100%);animation:flare-sweep .8s .06s both}
+.epic-cut[data-event="E01"]{--epic-accent:#bb8ce8;border-color:#bd91ea}
+.epic-cut:is([data-event="E02"],[data-event="E03"]){--epic-accent:#8bd2f4;border-color:#9edff4}
+.epic-cut:is([data-event="E04"],[data-event="E07"],[data-event="E10"]){--epic-accent:#ff9164;border-color:#df9667}
+.epic-cut:is([data-event="E05"],[data-event="E11"],[data-event="E12"]){--epic-accent:#f6cf8c}
+.epic-cut[data-event="E06"]{--epic-accent:#81e3bb;border-color:#a4dec1}
+.epic-cut:is([data-event="E08"],[data-event="E09"],[data-event="E13"],[data-event="E14"],[data-event="E15"]){--epic-accent:#ffe097;border-color:#e9c677}
+.epic-cut[data-pace="2"] .epic-copy strong{color:var(--epic-accent,#ffe2ae)}
+@keyframes cast-arrival{from{opacity:0;transform:translateX(-22px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes copy-arrival{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:none}}
+@keyframes flare-sweep{0%{transform:translateX(-100%)}100%{transform:translateX(100%);opacity:0}}
+@media(max-width:600px){.epic-cut[data-pace="2"]{top:24%;min-height:90px;padding:8px}.epic-cut .epic-cast{gap:2px}}
+@media(prefers-reduced-motion:reduce){.epic-cut,.epic-cut *{animation:none!important}.epic-flare{display:none}}

@@ -1,4 +1,5 @@
-import { THEMES } from '../cinematic/events';
+import { STAGE_DESIGN, stageArt } from '../cinematic/stage';
+import type { FieldTheme } from '../cinematic/events';
 import { impactKit } from './impact';
 import { approach, battleClock, clamp, duel, smooth } from './duel';
 import { chartBackground, finish } from './terrain';
@@ -494,7 +495,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
   }
   try {
     const originalSky=chartBackground(textures); scene.background=originalSky;
-    scene.add(new THREE.HemisphereLight('#fff6e3', '#446666', 2.05));
+    const hemi=new THREE.HemisphereLight('#fff6e3', '#446666', 2.05);scene.add(hemi);
     const sun = new THREE.DirectionalLight('#fff0d4', 2.1); sun.position.set(-5, 10, 7); scene.add(sun);
     const soil = material('#38281f'), grass = finish(material('#b4c596'),'meadow',textures);
     const alternate = material('#94b19a'); alternate.map=grass.map;
@@ -533,6 +534,37 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
       for (const offset of [-0.31, 0.31]) mesh(rail, inlay, x + offset, 0.2, 0);
       const tag=mesh(bridgeSign,label(crossing.from[0]+' 突破口','#32281d','#ffe3a2',true),x,.26,0);tag.rotation.x=-Math.PI/2;
     }
+    // Decorative scenery lives outside the playable board and is never pickable.
+    const scenicGroups = new Map<FieldTheme,THREE.Group>();
+    const scenicMaps = new Map<FieldTheme,THREE.Texture>();
+    const sceneryLoader = new THREE.TextureLoader();
+    const stump=geometry(new THREE.CylinderGeometry(.045,.065,.34,7));
+    const crown=geometry(new THREE.ConeGeometry(.24,.64,7));
+    const stone=geometry(new THREE.BoxGeometry(.38,.35,.34));
+    const cap=geometry(new THREE.BoxGeometry(.46,.09,.42));
+    const lantern=geometry(new THREE.OctahedronGeometry(.13));
+    for (const key of Object.keys(STAGE_DESIGN) as FieldTheme[]) {
+      const design=STAGE_DESIGN[key],decor=new THREE.Group();decor.visible=false;scene.add(decor);scenicGroups.set(key,decor);
+      const accent=material(design.accent),surface=material(design.decor),trunk=material(design.soil);
+      for(const side of [-1,1]) for(const z of [-3.3,-1.7,1.7,3.3]){
+        const x=side*3.9;
+        if(key==='dawn'){mesh(stump,trunk,x,.04,z,decor);mesh(crown,surface,x,.28,z,decor);}
+        else if(key==='storm'){mesh(stone,surface,x,.04,z,decor);mesh(cap,accent,x,.25,z,decor);}
+        else {mesh(stump,trunk,x,.07,z,decor);mesh(lantern,accent,x,.28,z,decor);}
+      }
+      sceneryLoader.load(stageArt(key),texture=>{
+        if(disposed){texture.dispose();return;}
+        texture.colorSpace=THREE.SRGBColorSpace;texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;
+        textures.add(texture);scenicMaps.set(key,texture);
+        if((state.theme??'dawn')===key){scene.background=texture;requestDraw();}
+      },undefined,()=>{/* Palette-only fallback. */});
+    }
+    function applyStage(key:FieldTheme){
+      const d=STAGE_DESIGN[key];grass.color.set(d.grass);alternate.color.set(d.alternate);path.color.set(d.path);river.color.set(d.river);soil.color.set(d.soil);lacquer.color.set(d.frame);
+      sun.color.set(d.sun);hemi.color.set(d.hemi);scene.background=scenicMaps.get(key)??(key==='dawn'?originalSky:new THREE.Color(d.sky));
+      for(const [name,group] of scenicGroups)group.visible=name===key;
+      canvas.dataset.fieldTheme=key;
+    }
     const face = geometry(new THREE.PlaneGeometry(0.8, 0.29));
     const orderTag = geometry(new THREE.PlaneGeometry(.33,.33));
     const geometryTag = geometry(new THREE.PlaneGeometry(.45,.19));
@@ -548,6 +580,8 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     const badge = geometry(new THREE.ExtrudeGeometry(shape, { depth: .14, bevelEnabled: true, bevelThickness: .025, bevelSize: .025, bevelSegments: 2 })); badge.rotateX(-Math.PI / 2);
     const enamel = [material('#3b4750'), material('#32617a'),material('#73818e'),material('#ae7336')];
     const enemyBase = material('#432837');
+    const pedestal=geometry(new THREE.CylinderGeometry(.39,.43,.085,8));
+    const pedestalBlue=material('#647e93'),pedestalRed=material('#91636a');pedestalBlue.metalness=.42;pedestalRed.metalness=.42;
     const shadowShape=geometry(new THREE.PlaneGeometry(1,.95));
     const shadow=finish(material('#07172a'),'felt',textures);
     shadow.transparent=true; shadow.depthWrite=false; shadow.opacity=.85;
@@ -619,7 +653,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
     scene.add(units, overlays, light);
     function update(next: BattlefieldViewState) {
       if (disposed) return;
-      if (next.theme!==state.theme || !hasUpdated) {const theme=THEMES[next.theme??'dawn'];scene.background=next.theme==='storm'||next.theme==='night'?new THREE.Color(theme.sky):originalSky;sun.color.set(theme.light);}
+      if (next.theme!==state.theme || !hasUpdated) applyStage(next.theme??'dawn');
       const previous = state;
       const previousCameraState = hasUpdated ? previous : null;
       hasUpdated = true;
@@ -637,7 +671,8 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
       populating = true;
       winningLight.intensity=next.freshVictory?16:0;
       if(next.freshVictory&&next.lastMove){const p=sitePoint(next.lastMove.to);winningLight.position.set(p.x,7,p.z+2);winningLight.target.position.set(p.x,.2,p.z);}else delete canvas.dataset.ceremony;
-      canvas.dataset.characters=spritesEnabled?'anime-board-v1':'models';
+      const showSprites=spritesEnabled&&next.piecePresentation!=='sculpted';
+      canvas.dataset.characters=showSprites?'anime-board-v1':'models';
       canvas.dataset.overlay=String(!!state.overlay);
       if(previous.quality!==next.quality){lastSize='';resize();}
       if (pieceDrag && (next.moveCount !== pieceDrag.moveCount || !next.interaction.interactionEnabled)) cancelDrag();
@@ -673,6 +708,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
         const style = identity(piece);
         const {height:stature,family} = officerLook(style.rank);
         const base = mesh(badge, own ? enamel[family] : enemyBase, x, .092, z, group);
+        const plinth=mesh(pedestal,own?pedestalBlue:pedestalRed,x,.075,z,group);plinth.userData={site:piece.position};
         base.rotation.y = piece.owner === 1 ? 0 : Math.PI; base.userData = { site: piece.position };
         const uniform = own ? blue : red;
         const part = (shape: THREE.BufferGeometry, surface: THREE.Material, dx: number, y: number, dz = 0) => {
@@ -680,13 +716,15 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
           object.userData = { site: piece.position }; return object;
         };
         let actor: Actor | undefined;
-        if (spritesEnabled) {
+        if (showSprites) {
           // Own blue / enemy red trim keeps sides readable; unrevealed enemies all share one sprite.
           const trim = mesh(ownerRing, own ? ownTrim : enemyTrim, x, .245, z, group); trim.rotation.x = -Math.PI / 2; trim.userData = { site: piece.position };
           actor = addActor(piece, x, z, group);
         } else {
           if (piece.unknown || !['mine','aircraft','tank','flag'].includes(piece.type)) {
             part(body, uniform, 0, .4);
+            part(armor,uniform,0,.43,.02).scale.set(.72,.65,.65);
+            part(insignia,brass,0,.49,.13);
             part(headShape, skin, 0, .63);
             part(helmet, uniform, 0, .74);
             for (const side of [-1, 1]) {
@@ -706,6 +744,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
               addOfficerRegalia(style.rank,(shape,color,dx,y,dz,sx,sy,sz,rz=0)=>{const o=part(regaliaShapes[shape],colors[color],dx,y,dz);o.scale.set(sx,sy*stature,sz);o.rotation.z=rz;});
             } else if (piece.type === 'aircraft') {
               part(fuselage, silver, 0, .56).rotation.x=Math.PI/2;
+              part(headShape,pale,0,.68,-.06).scale.set(.65,.5,1.1);
               part(equipment,silver,0,.6).scale.set(2.65,1,2.3);
               part(headShape,uniform,0,.67).scale.set(.8,.65,1.2);
               part(equipment,brass,0,.78,-.23).scale.set(.8,2,1);
@@ -713,7 +752,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
               part(equipment,uniform,0,.56,-.28).scale.set(1.7,.6,1.3);
             } else if (piece.type === 'tank') {
               part(armor, olive, 0, .35).scale.set(1.5,1,2);
-              for(const side of [-1,1]) part(track,dark,side*.28,.27);
+              for(const side of [-1,1]) {part(track,dark,side*.28,.27);for(const offset of [-.21,0,.21])part(headShape,silver,side*.35,.25,offset).scale.set(.44,.62,.62);}
               part(helmet,olive,0,.62).scale.set(1.3,1.5,1.3);
               const barrel=part(tool,brass,0,.61,.25);barrel.rotation.x=Math.PI/2;barrel.scale.y=1.3;
             } else if (piece.type === 'engineer') {
@@ -739,7 +778,7 @@ export async function createBattlefield(host: HTMLElement, initial: BattlefieldV
           }
         }
         const text = piece.unknown ? piece.position.startsWith('HQ') ? '敵駒' : '?' : PIECES[piece.type].label;
-        if(spritesEnabled) {
+        if(showSprites) {
           const pool=mesh(shadowShape,shadow,x+.02,.098,z+.03,group);
           pool.rotation.x=-Math.PI/2;
         } else {
